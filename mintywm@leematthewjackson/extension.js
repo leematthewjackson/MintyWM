@@ -424,38 +424,15 @@ class MintyWM {
         }
         for (const win of [...this._borders.keys()]) this._dropBorder(win);
         for (const win of [...this._above]) this._setAbove(win, false);
-        this._above.clear();
-        this._noTile = new Set();
         try { delete global.mintywm; } catch (e) { global.mintywm = undefined; }
         this._conns = [];
         this._winConns.clear();
         this._watching.clear();
         this._timers.clear();
+        // This object is discarded after disable(). Forgetting the windows is a
+        // safety net: a callback that somehow outlives disable() finds nothing to act on.
         this._order = [];
         this._known.clear();
-        this._floating.clear();
-        this._saved.clear();
-        this._ruled.clear();
-        this._userTouched.clear();
-        this._decided.clear();
-        this._targets.clear();
-        this._minSize.clear();
-        this._overflow.clear();
-        this._parked = [];
-        this._parkSpot.clear();
-        this._relayout = 0;
-        this._cells.clear();
-        this._trees = {};
-        this._treeSaveId = 0;
-        this._pendingMap.clear();
-        this._veil.clear();
-        this._veilTimers.clear();
-        this._settleId = 0;
-        this._settleSince = 0;
-        this._afterId = 0;
-        this._lookId = 0;
-        this._stuckId = 0;
-        this._lastFocus = null;
     }
 
     // ----- settings --------------------------------------------------------
