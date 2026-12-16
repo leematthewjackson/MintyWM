@@ -38,6 +38,8 @@ function loadLayout(path) {
     return ML;
 }
 
+// Fallback values, used only if Cinnamon's settings cannot be loaded. The defaults
+// themselves live in settings-schema.json; extension.test.js checks these match.
 const CONFIG = {
     keyToggleTiling: "<Super><Control>t",
     keyToggleWorkspace: "<Super><Alt>t",
@@ -84,92 +86,33 @@ const CONFIG = {
     settleMaxMs: 400,
 };
 
+// The status popup's shortcut sections, in display order: [section, [[setting id, label], ...]].
 const KEY_GROUPS = [
-    [
-        "Tiling",
-        [
-            [
-                "keyToggleTiling",
-                "Pause / resume tiling"
-            ],
-            [
-                "keyToggleWorkspace",
-                "Toggle workspace tiling"
-            ],
-            [
-                "keyToggleSplit",
-                "Change split direction"
-            ],
-            [
-                "keyRetile",
-                "Re-tile workspace"
-            ]
-        ]
-    ],
-    [
-        "Floating",
-        [
-            [
-                "keyToggleFloat",
-                "Toggle floating"
-            ],
-            [
-                "keyAlwaysFloat",
-                "Always float application"
-            ]
-        ]
-    ],
-    [
-        "Status",
-        [
-            [
-                "keyCheatSheet",
-                "Status and shortcuts"
-            ]
-        ]
-    ],
-    [
-        "Focus",
-        [
-            [
-                "keyFocusLeft",
-                "Focus left"
-            ],
-            [
-                "keyFocusRight",
-                "Focus right"
-            ],
-            [
-                "keyFocusUp",
-                "Focus up"
-            ],
-            [
-                "keyFocusDown",
-                "Focus down"
-            ]
-        ]
-    ],
-    [
-        "Swap",
-        [
-            [
-                "keySwapLeft",
-                "Swap left"
-            ],
-            [
-                "keySwapRight",
-                "Swap right"
-            ],
-            [
-                "keySwapUp",
-                "Swap up"
-            ],
-            [
-                "keySwapDown",
-                "Swap down"
-            ]
-        ]
-    ]
+    ["Tiling", [
+        ["keyToggleTiling", "Pause / resume tiling"],
+        ["keyToggleWorkspace", "Toggle workspace tiling"],
+        ["keyToggleSplit", "Change split direction"],
+        ["keyRetile", "Re-tile workspace"],
+    ]],
+    ["Floating", [
+        ["keyToggleFloat", "Toggle floating"],
+        ["keyAlwaysFloat", "Always float application"],
+    ]],
+    ["Status", [
+        ["keyCheatSheet", "Status and shortcuts"],
+    ]],
+    ["Focus", [
+        ["keyFocusLeft", "Focus left"],
+        ["keyFocusRight", "Focus right"],
+        ["keyFocusUp", "Focus up"],
+        ["keyFocusDown", "Focus down"],
+    ]],
+    ["Swap", [
+        ["keySwapLeft", "Swap left"],
+        ["keySwapRight", "Swap right"],
+        ["keySwapUp", "Swap up"],
+        ["keySwapDown", "Swap down"],
+    ]],
 ];
 const KEY_IDS = KEY_GROUPS.flatMap(([, rows]) => rows.map(([id]) => id));
 

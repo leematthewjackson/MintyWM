@@ -119,6 +119,14 @@ const context = {
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(require.resolve("./extension.js"),"utf8"),context);
 const run = code => vm.runInContext(code,context);
+// Shortcut and setting defaults have one source: settings-schema.json.
+// CONFIG's fallback values and the popup's shortcut list must agree with it.
+const fallback = JSON.parse(run("JSON.stringify(CONFIG)"));
+for (const [key, value] of Object.entries(fallback)) {
+    if (schema[key]) assert.deepEqual(value, schema[key].default, key + " fallback matches settings-schema.json");
+}
+const schemaKeys = Object.keys(schema).filter(k => schema[k].type === "keybinding").sort();
+assert.deepEqual(JSON.parse(run("JSON.stringify(KEY_IDS)")).sort(), schemaKeys, "popup lists every configurable shortcut");
 const state = () => context.global.mintywm.state();
 function flush(){let guard=0;while(timers.size){assert.ok(guard++<150,"timers terminate"); const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}}
 function press(id){assert.ok(hotkeys.has("mintywm-"+id),id);hotkeys.get("mintywm-"+id).fn();flush();}
