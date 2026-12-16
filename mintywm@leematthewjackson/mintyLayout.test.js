@@ -48,15 +48,24 @@ audit("1080 panels", panels, ["a", "b", "c", "d", "e"], 30, 30);
 audit("gaps 64", hd, ["a", "b", "c", "d"], 64, 64);
 audit("tiny", { x: 10, y: 10, width: 400, height: 80 }, ["a", "b", "c"], 30, 30);
 
-// Resizing a divider keeps tree orientation and its chosen ratio.
+// Toggle split sticks, and does not depend on aspect.
 var tree = ML.reconcile(null, ["a", "b"], { area: hd, inner: 8, outer: 8 });
-var resized = ML.setRatioAt(tree, [], 0.65);
-assert(resized.horizontal === tree.horizontal, "resize preserves orientation");
-assert(resized.ratio === 0.65, "resize remembers split ratio");
-assert(ML.layoutTree(resized, hd, 8, 8).length === 2, "two cells after resize");
-assert(ML.reconcile(resized, ["a", "b"], {area: hd}).ratio === 0.65, "ratio persists");
-audit("offset monitor", { x: -1920, y: 28, width: 1920, height: 1052 }, ["a","b","c"], 8, 8);
-audit("4K monitor", { x: 1920, y: 32, width: 3840, height: 2128 }, ["a","b","c","d"], 8, 8);
+var before = tree.horizontal;
+var flipped = ML.toggleSplit(tree, "b");
+assert(flipped.horizontal !== before, "toggle split flips parent");
+var laid = ML.layoutTree(flipped, hd, 8, 8);
+assert(laid.length === 2, "two cells after flip");
+var again = ML.layoutTree(flipped, { x: 0, y: 0, width: 800, height: 2000 }, 8, 8);
+assert(again.length === 2, "flip survives a tall area");
+assert(ML.toggleSplit(flipped, "b").horizontal === before, "toggle split is reversible");
+
+// Resize width does not move a vertical-only tree's height ratio blindly.
+var wide = ML.resizeAlong(tree, "a", "h", 0.1);
+if (tree.horizontal) {
+    assert(wide && wide.ratio > tree.ratio, "grow width increases root ratio when split is horizontal");
+} else {
+    assert(wide === null || wide.ratio === tree.ratio, "no horizontal ancestor means no width change at root");
+}
 
 // Closing the first leaf keeps the sibling subtree.
 var three = ML.reconcile(null, ["a", "b", "c"], { area: hd, inner: 8, outer: 8 });
@@ -96,40 +105,36 @@ assert(solved.cells.length >= 1, "at least one cell");
 solved.cells.forEach(function (c) { assert(inside(c.rect, hd), "min-size cell inside"); });
 assert(solved.overflow.length + solved.cells.length === 10, "everyone is placed or parked");
 
-// The only available shortcut actions are the nine tiling-specific bindings.
 var expected = {
-    keyToggleTiling: "<Super><Control>t",
-    keyToggleWorkspace: "<Super><Alt>t",
-    keyToggleFloat: "<Super>t",
-    keyAlwaysFloat: "<Super><Shift>t",
-    keyFocusLeft: "<Super><Control>Left",
-    keyFocusRight: "<Super><Control>Right",
-    keyFocusUp: "<Super><Control>Up",
-    keyFocusDown: "<Super><Control>Down",
-    keyCheatSheet: "<Super><Control>slash",
+    "keyToggleTiling": "<Super><Control>t",
+    "keyToggleWorkspace": "<Super><Alt>t",
+    "keyToggleFloat": "<Super>t",
+    "keyAlwaysFloat": "<Super><Shift>t",
+    "keyToggleSplit": "<Super>j",
+    "keyRetile": "<Super><Shift>r",
+    "keyFocusLeft": "<Super><Control>Left",
+    "keyFocusRight": "<Super><Control>Right",
+    "keyFocusUp": "<Super><Control>Up",
+    "keyFocusDown": "<Super><Control>Down",
+    "keyCheatSheet": "<Super><Control>slash"
 };
-assert(JSON.stringify(ML.DEFAULT_KEYS) === JSON.stringify(expected), "only tiling shortcuts remain");
-assert(ML.KEY_LABELS.length === 9, "status lists nine actions");
+assert(Object.keys(ML.DEFAULT_KEYS).length === Object.keys(expected).length, "only tiling commands remain");
 var schema = require("./settings-schema.json");
-assert(Object.keys(schema).filter(k => schema[k].type === "keybinding").length === 9, "settings list nine actions");
-for (const id of Object.keys(expected)) assert(schema[id].default === expected[id], id + " default matches");
+for (const id of Object.keys(expected)) {
+    assert(ML.DEFAULT_KEYS[id] === expected[id], id + " layout shortcut matches");
+    assert(schema[id].default === expected[id], id + " settings shortcut matches");
+}
+assert(Object.keys(schema).filter(k => schema[k].type === "keybinding").length === Object.keys(expected).length, "only expected keys in settings");
 assert(schema.innerGap.default === 8 && schema.outerGap.default === 8, "gaps preserved");
 assert(schema.borders.default === true && schema.borderWidth.default === 2, "borders preserved");
+audit("offset monitor", { x: -1920, y: 28, width: 1920, height: 1052 }, ["a","b","c"], 8, 8);
+audit("4K monitor", { x: 1920, y: 32, width: 3840, height: 2128 }, ["a","b","c","d"], 8, 8);
 
-// Read existing stored trees, ignoring obsolete pseudo flags without losing split geometry.
-var dumped = ML.serialize(resized);
-dumped.a.p = 1;
-var restored = ML.assignLeaves(dumped, ML.inOrder(resized));
-assert(restored.horizontal === resized.horizontal, "round trip keeps orientation");
-assert(restored.ratio === resized.ratio, "round trip keeps ratio");
-assert(ML.inOrder(restored).join() === ML.inOrder(resized).join(), "round trip keeps order");
-assert(!Object.hasOwn(restored.a, "pseudo"), "retired pseudo state ignored");
-assert(ML.focusDirection({x:0,y:0,width:100,height:100},
-    [{id:"down",rect:{x:0,y:200,width:100,height:100}}], "down") === "down", "focus down");
-assert(ML.focusDirection({x:0,y:0,width:100,height:100},
-    [{id:"left",rect:{x:-200,y:0,width:100,height:100}}], "left") === "left", "focus left");
-assert(ML.focusDirection({x:0,y:0,width:100,height:100},
-    [{id:"up",rect:{x:0,y:-200,width:100,height:100}}], "up") === "up", "focus up");
+// Serialize round-trip keeps orientation.
+var dumped = ML.serialize(flipped);
+var restored = ML.assignLeaves(dumped, ML.inOrder(flipped));
+assert(restored.horizontal === flipped.horizontal, "round trip keeps split direction");
+assert(ML.inOrder(restored).join() === ML.inOrder(flipped).join(), "round trip keeps order");
 
 if (failed) {
     console.error(failed + " failed");

@@ -19,13 +19,13 @@ class Actor extends Signals {
     constructor(opts = {}) { super(); this.children = []; this.visible = true; this.width = 650; this.height = 400; this.x = 0; this.y = 0; this.text = opts.text || ""; }
     set_size(w,h) { this.width=w; this.height=h; }
     set_position(x,y) { this.x=x; this.y=y; }
-    set_style() {}
+    set_style(style) { this.style=style; }
     set_style_class_name() {}
     set_text(s) { this.text=s; }
     add_child(child) { this.children.push(child); }
     destroy_all_children() { for (const child of this.children) child.destroy(); this.children=[]; }
     grab_key_focus() {}
-    hide() { this.visible=false; }
+    hide() { this.visible=false; this.hideCount=(this.hideCount||0)+1; }
     show() { this.visible=true; }
     destroy() { this.destroy_all_children(); this.visible=false; this.signals.clear(); }
 }
@@ -57,8 +57,9 @@ class Win extends Signals {
     is_on_all_workspaces() { return false; }
     is_fullscreen() { return this.fullscreen; }
     get_maximized() { return this.maximized; }
+    unmaximize() { this.maximized=0; }
     get_transient_for() { return null; }
-    get_compositor_private() { return this.actor; }
+    get_compositor_private() { return this.ready===false?null:this.actor; }
     get_wm_class() { return this.name; }
     get_wm_class_instance() { return this.name; }
     get_title() { return "Private window title"; }
@@ -99,7 +100,7 @@ const context = {
         bindProperty(_dir,key,property,fn){assert.ok(schema[key],key); this.target[property]=Object.hasOwn(settings,key)?settings[key]:JSON.parse(JSON.stringify(schema[key].default)); callbacks.set(key,fn);}
         setValue(key,value){settings[key]=value; this.target[key]=value;}
         finalize(){callbacks.clear();}
-    }}},gi:{Gio:gio,Meta:{WindowType:{NORMAL:1},is_wayland_compositor:()=>false},St:{Widget:Actor,BoxLayout:Actor,Label:Actor},
+    }}},gi:{Gio:gio,Meta:{WindowType:{NORMAL:1},MaximizeFlags:{BOTH:3},is_wayland_compositor:()=>false},St:{Widget:Actor,BoxLayout:Actor,Label:Actor},
         Clutter:{EVENT_STOP:1,EVENT_PROPAGATE:0,KEY_Escape:27,EventType:{KEY_PRESS:1}}},
         mainloop:{timeout_add(_delay,fn){const id=++timerId;timers.set(id,fn);return id;},source_remove(id){timers.delete(id);}},
         searchPath:[],mintyLayout:{MintyLayout:ML}},
@@ -115,13 +116,16 @@ function flush(){let guard=0;while(timers.size){assert.ok(guard++<150,"timers te
 function press(id){assert.ok(hotkeys.has("mintywm-"+id),id);hotkeys.get("mintywm-"+id).fn();flush();}
 function open(name,mon=0,space=ws[0]){const w=new Win(name,mon,space);windows.push(w);display.emit("window-created",w);flush();return w;}
 run('init({path:"."}); enable();');flush();
-assert.equal(hotkeys.size,8,"existing native focus-up conflict remains untouched");
+assert.equal(hotkeys.size,10,"existing native focus-up conflict remains untouched");
 assert.ok(warnings.some(x=>x.includes("keyFocusUp")));
 assert.ok(!hotkeys.has("mintywm-keyClose"));
 const a=open("AppA"), b=open("AppB");
 assert.equal(state().tiled,2);
 assert.ok(a.frame.x+a.frame.width<=b.frame.x || b.frame.x+b.frame.width<=a.frame.x);
 a.activate();press("keyFocusRight");assert.equal(display.focus_window,b);
+const splitBefore = run('app._trees["1:0"].horizontal');
+press("keyToggleSplit");assert.notEqual(run('app._trees["1:0"].horizontal'),splitBefore);
+press("keyToggleSplit");assert.equal(run('app._trees["1:0"].horizontal'),splitBefore);
 const c=open("AppC",1);b.activate();press("keyFocusRight");assert.equal(display.focus_window,c);
 a.activate();press("keyToggleFloat");assert.equal(state().floating,1);assert.equal(state().tiled,2);assert.equal(a.above,true);
 press("keyAlwaysFloat");assert.equal(state().alwaysFloating,true);
@@ -130,16 +134,41 @@ press("keyToggleWorkspace");assert.equal(state().on,false);assert.equal(state().
 press("keyToggleWorkspace");assert.equal(state().on,true);
 press("keyToggleTiling");assert.equal(state().globalOn,false);
 press("keyToggleTiling");assert.equal(state().globalOn,true);
-a.maximized=3;a.emit("notify::maximized-horizontally");flush();assert.equal(state().tiled,2,"native maximised window not tiled");
-a.maximized=0;a.emit("notify::maximized-horizontally");flush();assert.equal(state().tiled,3);
+a.maximized=3; a.move_resize_frame(true,0,30,1200,770);
+press("keyRetile");
+assert.equal(a.maximized,0,"original tiling releases a maximised window");
+assert.equal(state().tiled,3);
+assert.ok(a.frame.width<1200,"maximised window no longer overlaps other tiles");
 a.space=ws[1];a.emit("workspace-changed");flush();assert.equal(state().tiled,2);
 current=ws[1];wm.emit("switch-workspace");flush();assert.equal(state().tiled,1);
 a.activate();press("keyCheatSheet");assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
+assert.match(run("app._cheat.children[0].style"),/border: 2px solid rgb\(0,255,204\)/,"original mint border");
+assert.equal(run("app._cheatKeys.children.length"),3,"original two-column menu with spacer");
 press("keyToggleTiling");assert.match(run("app._cheatStatus.text"),/Paused everywhere/);
 stage.emit("captured-event",{type:()=>1,get_key_symbol:()=>27});assert.equal(modal,null);
 press("keyToggleTiling");
 run("disable()");assert.equal(hotkeys.size,0);assert.equal(timers.size,0);assert.equal(display.signals.size,0);assert.equal(stage.signals.size,0);
 assert.ok(windows.every(w=>w.signals.size===0 && !w.above));
 assert.equal(context.global.mintywm,undefined);
+// Simulate shell restart with a late-restored full-size window. The follow-up
+// must correct it even if the initial layout was overwritten after enable().
+current=ws[0]; b.maximized=3;
+run("enable()");
+b.maximized=3; b.move_resize_frame(true,0,30,1200,770);
+flush();
+assert.equal(b.maximized,0);
+assert.equal(state().tiled,2);
+assert.ok(b.frame.x>=0 && b.frame.x+b.frame.width<=1200);
+// A terminal appearing at its old position on the first map must be hidden
+// and repositioned even if its initial actor was not available at window-created.
+const late=new Win("Terminal");
+late.ready=false;windows.push(late);display.emit("window-created",late);flush();
+late.move_resize_frame(true,0,30,900,650);late.ready=true;
+wm.emit("map",late.actor);flush();
+assert.ok(late.actor.hideCount>0 && late.actor.visible,"first map is concealed then revealed");
+assert.equal(state().tiled,3);
+assert.notDeepEqual(late.frame,{x:0,y:30,width:900,height:650},"late old geometry corrected");
+run("disable()");
+assert.equal(timers.size,0);
 assert.deepEqual(errors,[]);
 console.log("extension integration simulation: ok");

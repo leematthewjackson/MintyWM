@@ -79,6 +79,8 @@
                 "keyToggleWorkspace",
                 "keyToggleFloat",
                 "keyAlwaysFloat",
+                "keyToggleSplit",
+                "keyRetile",
                 "keyFocusLeft",
                 "keyFocusRight",
                 "keyFocusUp",
@@ -332,5 +334,19 @@
         "units": "px",
         "description": "Bottom-right corner radius",
         "dependency": "cornerEach"
+    },
+    "keyToggleSplit": {
+        "type": "keybinding",
+        "default": "<Super>j",
+        "description": "Toggle split direction"
+    },
+    "keyRetile": {
+        "type": "keybinding",
+        "default": "<Super><Shift>r",
+        "description": "Re-tile now"
+    },
+    "splitRatios": {
+        "type": "generic",
+        "default": {}
     }
 }

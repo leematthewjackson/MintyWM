@@ -4,7 +4,7 @@
 
 Open a window and it tiles. Close or minimise it and the other windows fill the space. Float a window when you need to move it freely. Cinnamon remains your desktop environment.
 
-> **Beta software.** Version 2.0 is a substantial simplification of MintyWM. Save your work before trying it and report reproducible problems through [GitHub Issues](https://github.com/leematthewjackson/MintyWM/issues).
+> **Beta software.** Version 2.0.1 restores original split-direction and recovery controls and addresses window-placement regressions found in 2.0. Save your work before trying it and report reproducible problems through [GitHub Issues](https://github.com/leematthewjackson/MintyWM/issues).
 
 ## Why Back to Basics?
 
@@ -14,7 +14,7 @@ I manage my general desktop shortcuts separately. MintyWM now owns only the shor
 
 The status applet and its notifications are gone. Rather than waiting for a queue of messages, open the shortcut popup to see the current state of the extension.
 
-The dwindle layout, floating rules, gaps, focus and floating borders, mouse resizing, and per-workspace layouts remain.
+The original dwindle layout engine, floating rules, gaps, focus and floating borders, split direction, mouse resizing, and per-workspace layouts remain. Simplification must not sacrifice the quality of the tiling experience.
 
 ## Installation
 
@@ -46,6 +46,8 @@ The extension UUID and surviving settings IDs are unchanged, including gap sizes
 | Super+Shift+T | Always float this application, or stop |
 | Super+Ctrl+T | Pause or resume tiling globally |
 | Super+Alt+T | Toggle tiling for the current workspace |
+| Super+J | Change the focused tile’s split direction |
+| Super+Shift+R | Re-tile and recover the active workspace |
 | Ctrl+Super+arrows | Focus a window in that direction |
 | Ctrl+Super+/ | Open current status and shortcuts |
 
@@ -58,7 +60,7 @@ Native desktop shortcuts remain with Cinnamon. MintyWM does not assign workspace
 - One dwindle tree per workspace and monitor. A new window splits the focused tile; existing splits and ratios remain stable.
 - Drag a tiled window's edge to resize its neighbouring tiles.
 - If a window cannot fit, it floats instead of becoming a tiny tile. It stays where you leave it until you explicitly tile it again.
-- Use Super+T to float a window, then move, resize or snap it using Cinnamon. Native maximised and fullscreen windows are left alone and rejoin their layout when restored.
+- Use Super+T to float a window, then move, resize or snap it using Cinnamon. As in the original implementation, managed tiles release native maximisation or snap state so they can fit correctly; float the window or pause tiling to use those native controls. Fullscreen windows remain native and rejoin tiling when restored.
 - Use Ctrl+Super+arrows to focus visible windows in a direction, including floating windows and windows on adjacent monitors.
 - Special windows such as dialogs, menus and tooltips are excluded from tiling.
 
@@ -70,7 +72,7 @@ Edit **Floating apps** in settings to enable a rule, enter a class or optional t
 
 ### Status popup
 
-Press **Ctrl+Super+/** to see whether tiling is active, paused globally or disabled for this workspace; the current workspace, tiled and floating counts, overflow count, focused-window state, persistent floating rule and the available shortcuts. No desktop notifications are generated.
+Press **Ctrl+Super+/** to open the original dark, mint-accented shortcut popup and see whether tiling is active, paused globally or disabled for this workspace; the current workspace, tiled and floating counts, overflow count, focused-window state, persistent floating rule and the available shortcuts, organised into the original styled sections. No desktop notifications are generated.
 
 ## Settings
 
@@ -97,7 +99,7 @@ npm test
 
 These tests do not replace testing the extension on real Cinnamon/X11. Before wider use, check opening/closing windows, minimising/restoring, moving between workspaces and monitors, window resize, floating and rules, native maximise/fullscreen, directional focus, status popup, and disabling/re-enabling the extension.
 
-If a window doesn't tile, check the status popup and floating rules. In Looking Glass (Alt+F2, `lg`), run `global.mintywm.dump()` to inspect window eligibility. Review diagnostic output before sharing it.
+If the window arrangement is out of place, press **Super+Shift+R** to re-tile the active workspace. If a window doesn't tile, check the status popup and floating rules. In Looking Glass (Alt+F2, `lg`), run `global.mintywm.dump()` to inspect window eligibility. Review diagnostic output before sharing it.
 
 To uninstall, disable the extension and remove its directory from `~/.local/share/cinnamon/extensions/`. Restart Cinnamon if necessary.
 

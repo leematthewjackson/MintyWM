@@ -10,6 +10,8 @@ Copy this directory to `~/.local/share/cinnamon/extensions/`, restart Cinnamon a
 | Super+Shift+T | Toggle persistent floating rule |
 | Super+Ctrl+T | Pause or resume tiling |
 | Super+Alt+T | Toggle workspace tiling |
+| Super+J | Change split direction |
+| Super+Shift+R | Re-tile and recover the active workspace |
 | Ctrl+Super+arrows | Directional focus |
 | Ctrl+Super+/ | Live status and shortcut popup |
 
