@@ -5,96 +5,50 @@
             "page-tiling",
             "page-floating",
             "page-borders",
-            "page-keys",
-            "page-about"
+            "page-keys"
         ],
         "page-tiling": {
             "type": "page",
             "title": "Tiling",
             "sections": [
-                "sec-gaps",
-                "sec-sizes",
-                "sec-floatwin",
-                "sec-workspaces",
-                "sec-feedback"
+                "tiling"
+            ]
+        },
+        "tiling": {
+            "type": "section",
+            "title": "Layout",
+            "keys": [
+                "innerGap",
+                "outerGap",
+                "minTileWidth",
+                "minTileHeight",
+                "noTileWorkspaces"
             ]
         },
         "page-floating": {
             "type": "page",
             "title": "Floating apps",
             "sections": [
-                "sec-float-help",
-                "sec-float-list"
+                "floating"
+            ]
+        },
+        "floating": {
+            "type": "section",
+            "title": "Floating windows",
+            "keys": [
+                "floatSizePercent",
+                "floatOnTop",
+                "floatRules"
             ]
         },
         "page-borders": {
             "type": "page",
             "title": "Borders",
             "sections": [
-                "sec-borders"
+                "borders"
             ]
         },
-        "page-keys": {
-            "type": "page",
-            "title": "Keyboard",
-            "sections": [
-                "sec-keys-workspaces",
-                "sec-keys-modes",
-                "sec-keys-direction",
-                "sec-keys-resize"
-            ]
-        },
-        "page-about": {
-            "type": "page",
-            "title": "About",
-            "sections": [
-                "sec-about"
-            ]
-        },
-        "sec-gaps": {
-            "type": "section",
-            "title": "Gaps",
-            "keys": [
-                "innerGap",
-                "outerGap"
-            ]
-        },
-        "sec-sizes": {
-            "type": "section",
-            "title": "Window sizes",
-            "keys": [
-                "minTileWidth",
-                "minTileHeight",
-                "floatSizePercent",
-                "resizeHelp",
-                "resizeStep",
-                "resetSizesButton"
-            ]
-        },
-        "sec-floatwin": {
-            "type": "section",
-            "title": "Floating windows",
-            "keys": [
-                "floatOnTop"
-            ]
-        },
-        "sec-workspaces": {
-            "type": "section",
-            "title": "Workspaces",
-            "keys": [
-                "wsHelp",
-                "noTileWorkspaces"
-            ]
-        },
-        "sec-feedback": {
-            "type": "section",
-            "title": "Feedback",
-            "keys": [
-                "notify",
-                "debug"
-            ]
-        },
-        "sec-borders": {
+        "borders": {
             "type": "section",
             "title": "Focus and floating borders",
             "keys": [
@@ -110,87 +64,73 @@
                 "radiusBottomRight"
             ]
         },
-        "sec-keys-workspaces": {
-            "type": "section",
-            "title": "Workspace numbers",
-            "keys": [
-                "superNumWorkspaces",
-                "superNumHelp"
+        "page-keys": {
+            "type": "page",
+            "title": "Keyboard",
+            "sections": [
+                "keys"
             ]
         },
-        "sec-keys-modes": {
+        "keys": {
             "type": "section",
-            "title": "Tiling and floating",
+            "title": "MintyWM shortcuts",
             "keys": [
-                "keysHelp",
                 "keyToggleTiling",
                 "keyToggleWorkspace",
                 "keyToggleFloat",
                 "keyAlwaysFloat",
-                "keyPop",
-                "keyFullscreen",
-                "keyMaximize",
-                "keyMonocle",
-                "keyToggleSplit",
-                "keyPseudo",
-                "keyClose",
-                "keyRetile",
-                "keyCheatSheet"
-            ]
-        },
-        "sec-about": {
-            "type": "section",
-            "title": "MintyWM",
-            "keys": [
-                "aboutName",
-                "aboutAuthor",
-                "aboutWebsite",
-                "aboutMastodon"
-            ]
-        },
-        "sec-float-help": {
-            "type": "section",
-            "title": "How it works",
-            "keys": [
-                "floatHelp1",
-                "floatHelp2",
-                "floatHelp3",
-                "floatHelp4",
-                "floatHelp5"
-            ]
-        },
-        "sec-float-list": {
-            "type": "section",
-            "title": "Apps that open floating",
-            "keys": [
-                "floatRules"
-            ]
-        },
-        "sec-keys-resize": {
-            "type": "section",
-            "title": "Tile sizes",
-            "keys": [
-                "keyGrowWidth",
-                "keyShrinkWidth",
-                "keyGrowHeight",
-                "keyShrinkHeight",
-                "keyResetSizes"
-            ]
-        },
-        "sec-keys-direction": {
-            "type": "section",
-            "title": "Focus and swap",
-            "keys": [
                 "keyFocusLeft",
                 "keyFocusRight",
                 "keyFocusUp",
                 "keyFocusDown",
-                "keySwapLeft",
-                "keySwapRight",
-                "keySwapUp",
-                "keySwapDown"
+                "keyCheatSheet"
             ]
         }
+    },
+    "keyToggleTiling": {
+        "type": "keybinding",
+        "default": "<Super><Control>t",
+        "description": "Pause or resume tiling everywhere"
+    },
+    "keyToggleWorkspace": {
+        "type": "keybinding",
+        "default": "<Super><Alt>t",
+        "description": "Turn tiling on or off for this workspace"
+    },
+    "keyToggleFloat": {
+        "type": "keybinding",
+        "default": "<Super>t",
+        "description": "Float or tile the focused window"
+    },
+    "keyAlwaysFloat": {
+        "type": "keybinding",
+        "default": "<Super><Shift>t",
+        "description": "Always float this app, or stop"
+    },
+    "keyFocusLeft": {
+        "type": "keybinding",
+        "default": "<Super><Control>Left",
+        "description": "Focus the window to the left"
+    },
+    "keyFocusRight": {
+        "type": "keybinding",
+        "default": "<Super><Control>Right",
+        "description": "Focus the window to the right"
+    },
+    "keyFocusUp": {
+        "type": "keybinding",
+        "default": "<Super><Control>Up",
+        "description": "Focus the window above"
+    },
+    "keyFocusDown": {
+        "type": "keybinding",
+        "default": "<Super><Control>Down",
+        "description": "Focus the window below"
+    },
+    "keyCheatSheet": {
+        "type": "keybinding",
+        "default": "<Super><Control>slash",
+        "description": "Show current status and keyboard shortcuts"
     },
     "innerGap": {
         "type": "spinbutton",
@@ -241,16 +181,72 @@
         "description": "Size when first floated",
         "tooltip": "Used when the window has no earlier size to restore. It is centred on its monitor."
     },
-    "notify": {
+    "floatOnTop": {
         "type": "switch",
         "default": true,
-        "description": "Show a notification when tiling or floating is toggled"
+        "description": "Keep floating windows on top of the tiled ones",
+        "tooltip": "Only windows MintyWM floats, and only while tiling is on. Windows you pinned yourself are left alone."
     },
-    "debug": {
-        "type": "switch",
-        "default": false,
-        "description": "Log why each window is tiled or not",
-        "tooltip": "One line per window in the Cinnamon log. Or run global.mintywm.dump() in Looking Glass (Alt+F2, lg)."
+    "floatRules": {
+        "type": "list",
+        "description": "Apps that open floating",
+        "columns": [
+            {
+                "id": "enabled",
+                "title": "Float",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "id": "wmclass",
+                "title": "Window class",
+                "type": "string",
+                "default": ""
+            },
+            {
+                "id": "title",
+                "title": "Title contains (optional)",
+                "type": "string",
+                "default": ""
+            }
+        ],
+        "default": [
+            {
+                "enabled": true,
+                "wmclass": "cinnamon-settings*",
+                "title": ""
+            },
+            {
+                "enabled": true,
+                "wmclass": "xlet-settings*",
+                "title": ""
+            },
+            {
+                "enabled": true,
+                "wmclass": "fontforge*",
+                "title": ""
+            },
+            {
+                "enabled": true,
+                "wmclass": "gnome-font-viewer*",
+                "title": ""
+            },
+            {
+                "enabled": true,
+                "wmclass": "copyq*",
+                "title": ""
+            }
+        ]
+    },
+    "noTileWorkspaces": {
+        "type": "entry",
+        "default": "",
+        "description": "Workspaces where tiling is off",
+        "tooltip": "Workspace numbers as Cinnamon shows them, for example: 4, 9 or 7-9. Leave empty to tile everywhere."
+    },
+    "layoutTrees": {
+        "type": "generic",
+        "default": {}
     },
     "borders": {
         "type": "switch",
@@ -336,279 +332,5 @@
         "units": "px",
         "description": "Bottom-right corner radius",
         "dependency": "cornerEach"
-    },
-    "superNumWorkspaces": {
-        "type": "switch",
-        "default": false,
-        "description": "Super+1-9 switch workspace, Super+Shift+1-9 moves the window",
-        "tooltip": "Off by default. Does not create a workspace. Super+2 switches to workspace 2. Super+Shift+2 sends the focused window there and leaves you where you are."
-    },
-    "superNumHelp": {
-        "type": "label",
-        "description": "Super+1-9 switches. Super+Shift+1-9 sends the focused window there and leaves you where you are. Neither creates a workspace. Grouped window list uses these keys for its panel buttons, including with Shift. Turn that off first: Applets, Grouped window list, General, Hot Keys, then disable Enable Super+number shortcut to switch/open apps. Restart Cinnamon (Alt+F2, r). Do not also give Cinnamon's own workspace shortcuts these keys."
-    },
-    "keyToggleTiling": {
-        "type": "keybinding",
-        "default": "<Super><Control>t",
-        "description": "Pause or resume tiling everywhere"
-    },
-    "keyToggleFloat": {
-        "type": "keybinding",
-        "default": "<Super>t",
-        "description": "Float or tile the focused window"
-    },
-    "keyRetile": {
-        "type": "keybinding",
-        "default": "<Super><Shift>r",
-        "description": "Re-tile now"
-    },
-    "aboutName": {
-        "type": "label",
-        "description": "MintyWM 1.1 RC — dynamic tiling for Cinnamon"
-    },
-    "aboutAuthor": {
-        "type": "label",
-        "description": "By Lee Matthew Jackson"
-    },
-    "aboutWebsite": {
-        "type": "label",
-        "description": "Website: leematthewjackson.com"
-    },
-    "aboutMastodon": {
-        "type": "label",
-        "description": "Mastodon: @leematthewjackson@mastodon.social"
-    },
-    "floatHelp1": {
-        "type": "label",
-        "description": "These apps open floating. Untick a row to pause it, or delete the row."
-    },
-    "floatHelp2": {
-        "type": "label",
-        "description": "Add one by focusing its window and pressing Super+Shift+T. Press again to undo."
-    },
-    "floatHelp3": {
-        "type": "label",
-        "description": "Or run xprop WM_CLASS, click the window, and use the first name in quotes."
-    },
-    "floatHelp4": {
-        "type": "label",
-        "description": "* matches anything, and capitals do not matter. cinnamon-settings* covers every Cinnamon Settings window."
-    },
-    "floatHelp5": {
-        "type": "label",
-        "description": "Title contains is optional. Super+T floats one window and does not change this list."
-    },
-    "floatRules": {
-        "type": "list",
-        "description": "Apps that open floating",
-        "columns": [
-            {
-                "id": "enabled",
-                "title": "Float",
-                "type": "boolean",
-                "default": true
-            },
-            {
-                "id": "wmclass",
-                "title": "Window class",
-                "type": "string",
-                "default": ""
-            },
-            {
-                "id": "title",
-                "title": "Title contains (optional)",
-                "type": "string",
-                "default": ""
-            }
-        ],
-        "default": [
-            {
-                "enabled": true,
-                "wmclass": "cinnamon-settings*",
-                "title": ""
-            },
-            {
-                "enabled": true,
-                "wmclass": "xlet-settings*",
-                "title": ""
-            },
-            {
-                "enabled": true,
-                "wmclass": "fontforge*",
-                "title": ""
-            },
-            {
-                "enabled": true,
-                "wmclass": "gnome-font-viewer*",
-                "title": ""
-            },
-            {
-                "enabled": true,
-                "wmclass": "copyq*",
-                "title": ""
-            }
-        ]
-    },
-    "keyAlwaysFloat": {
-        "type": "keybinding",
-        "default": "<Super><Shift>t",
-        "description": "Always float this app, or stop"
-    },
-    "floatOnTop": {
-        "type": "switch",
-        "default": true,
-        "description": "Keep floating windows on top of the tiled ones",
-        "tooltip": "Only windows MintyWM floats, and only while tiling is on. Windows you pinned yourself are left alone."
-    },
-    "wsHelp": {
-        "type": "label",
-        "description": "Tiling stays off on these workspaces. Super+Alt+T toggles the one you are on."
-    },
-    "noTileWorkspaces": {
-        "type": "entry",
-        "default": "",
-        "description": "Workspaces where tiling is off",
-        "tooltip": "Workspace numbers as Cinnamon shows them, for example: 4, 9   or   7-9. Leave empty to tile everywhere."
-    },
-    "keyToggleWorkspace": {
-        "type": "keybinding",
-        "default": "<Super><Alt>t",
-        "description": "Turn tiling on or off for this workspace"
-    },
-    "keyResetSizes": {
-        "type": "keybinding",
-        "default": "<Super><Control>equal",
-        "description": "Even out tile sizes on this workspace"
-    },
-    "resizeHelp": {
-        "type": "label",
-        "description": "Drag a tile's edge, or use the keys below. Sizes are remembered per workspace."
-    },
-    "resizeStep": {
-        "type": "spinbutton",
-        "default": 5,
-        "min": 1,
-        "max": 25,
-        "step": 1,
-        "units": "%",
-        "description": "Resize step",
-        "tooltip": "How far one press of the grow or shrink key moves a tile's edge."
-    },
-    "resetSizesButton": {
-        "type": "button",
-        "description": "Reset tile sizes on every workspace",
-        "callback": "resetSizes"
-    },
-    "splitRatios": {
-        "type": "generic",
-        "default": {}
-    },
-    "keyPop": {
-        "type": "keybinding",
-        "default": "<Super><Shift>o",
-        "description": "Pop out and pin the focused window"
-    },
-    "keyFullscreen": {
-        "type": "keybinding",
-        "default": "<Super>f",
-        "description": "Fullscreen"
-    },
-    "keyMaximize": {
-        "type": "keybinding",
-        "default": "<Super><Alt>f",
-        "description": "Fill the work area (panels stay visible)"
-    },
-    "keyMonocle": {
-        "type": "keybinding",
-        "default": "<Super><Control>f",
-        "description": "Monocle: one window, gaps kept"
-    },
-    "keyToggleSplit": {
-        "type": "keybinding",
-        "default": "<Super>j",
-        "description": "Toggle split direction"
-    },
-    "keyPseudo": {
-        "type": "keybinding",
-        "default": "<Super><Shift>p",
-        "description": "Pseudotile: keep a floating size inside the tile"
-    },
-    "keyClose": {
-        "type": "keybinding",
-        "default": "<Super>w",
-        "description": "Close the focused window"
-    },
-    "keyFocusLeft": {
-        "type": "keybinding",
-        "default": "<Super><Control>Left",
-        "description": "Focus the window to the left"
-    },
-    "keyFocusRight": {
-        "type": "keybinding",
-        "default": "<Super><Control>Right",
-        "description": "Focus the window to the right"
-    },
-    "keyFocusUp": {
-        "type": "keybinding",
-        "default": "<Super><Control>Up",
-        "description": "Focus the window above"
-    },
-    "keyFocusDown": {
-        "type": "keybinding",
-        "default": "<Super><Control>Down",
-        "description": "Focus the window below"
-    },
-    "keySwapLeft": {
-        "type": "keybinding",
-        "default": "<Super><Control><Shift>Left",
-        "description": "Swap with the window to the left"
-    },
-    "keySwapRight": {
-        "type": "keybinding",
-        "default": "<Super><Control><Shift>Right",
-        "description": "Swap with the window to the right"
-    },
-    "keySwapUp": {
-        "type": "keybinding",
-        "default": "<Super><Control><Shift>Up",
-        "description": "Swap with the window above"
-    },
-    "keySwapDown": {
-        "type": "keybinding",
-        "default": "<Super><Control><Shift>Down",
-        "description": "Swap with the window below"
-    },
-    "keyGrowWidth": {
-        "type": "keybinding",
-        "default": "<Super>equal",
-        "description": "Make the focused tile wider"
-    },
-    "keyShrinkWidth": {
-        "type": "keybinding",
-        "default": "<Super>minus",
-        "description": "Make the focused tile narrower"
-    },
-    "keyGrowHeight": {
-        "type": "keybinding",
-        "default": "<Super><Shift>equal",
-        "description": "Make the focused tile taller"
-    },
-    "keyShrinkHeight": {
-        "type": "keybinding",
-        "default": "<Super><Shift>minus",
-        "description": "Make the focused tile shorter"
-    },
-    "keyCheatSheet": {
-        "type": "keybinding",
-        "default": "<Super><Control>slash",
-        "description": "Show the key cheat sheet"
-    },
-    "layoutTrees": {
-        "type": "generic",
-        "default": {}
-    },
-    "keysHelp": {
-        "type": "label",
-        "description": "Defaults follow Hyprland, shifted where Cinnamon already uses the key. The empty box beside a shortcut is an optional second binding, not a missing one."
     }
 }

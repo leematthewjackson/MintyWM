@@ -1,0 +1,145 @@
+"use strict";
+// Node simulation of the Cinnamon integration. Real Cinnamon/X11 testing is also required.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const { MintyLayout: ML } = require("./mintyLayout.js");
+const schema = require("./settings-schema.json");
+let signalId = 0, timerId = 0;
+const timers = new Map(), hotkeys = new Map(), errors = [], warnings = [];
+class Signals {
+    constructor() { this.signals = new Map(); }
+    connect(signal, callback) { const id = ++signalId; this.signals.set(id, {signal, callback}); return id; }
+    disconnect(id) { this.signals.delete(id); }
+    emit(signal, ...args) {
+        for (const v of [...this.signals.values()]) if (v.signal === signal) v.callback(this, ...args);
+    }
+}
+class Actor extends Signals {
+    constructor(opts = {}) { super(); this.children = []; this.visible = true; this.width = 650; this.height = 400; this.x = 0; this.y = 0; this.text = opts.text || ""; }
+    set_size(w,h) { this.width=w; this.height=h; }
+    set_position(x,y) { this.x=x; this.y=y; }
+    set_style() {}
+    set_style_class_name() {}
+    set_text(s) { this.text=s; }
+    add_child(child) { this.children.push(child); }
+    destroy_all_children() { for (const child of this.children) child.destroy(); this.children=[]; }
+    grab_key_focus() {}
+    hide() { this.visible=false; }
+    show() { this.visible=true; }
+    destroy() { this.destroy_all_children(); this.visible=false; this.signals.clear(); }
+}
+const areas = [{x:0,y:30,width:1200,height:770}, {x:1200,y:30,width:1200,height:770}];
+const ws = [0, 1].map(n => ({index:()=>n, get_work_area_for_monitor:i=>areas[i]}));
+const wm = new Signals(), display = new Signals(), stage = new Signals(), workspaceManager = new Signals(), uiGroup = new Actor();
+let current = ws[0], modal = null;
+workspaceManager.get_active_workspace = () => current;
+workspaceManager.get_n_workspaces = () => ws.length;
+display.get_current_monitor = () => 0;
+display.get_monitor_geometry = i => areas[i];
+display.focus_window = null;
+const windows = [];
+class Win extends Signals {
+    constructor(name, mon=0, space=ws[0]) {
+        super(); this.name=name; this.mon=mon; this.space=space; this.window_type=1;
+        this.minimized=false; this.resizeable=true; this.maximized=0; this.fullscreen=false; this.above=false;
+        this.actor=new Actor(); this.actor.meta_window=this;
+        this.move_resize_frame(true, areas[mon].x+100, 100, 480, 350);
+    }
+    get_frame_rect() { return {...this.frame}; }
+    get_buffer_rect() { return this.get_frame_rect(); }
+    get_monitor() { return this.mon; }
+    get_workspace() { return this.space; }
+    located_on_workspace(w) { return w===this.space; }
+    allows_move() { return true; }
+    is_override_redirect() { return false; }
+    is_skip_taskbar() { return false; }
+    is_on_all_workspaces() { return false; }
+    is_fullscreen() { return this.fullscreen; }
+    get_maximized() { return this.maximized; }
+    get_transient_for() { return null; }
+    get_compositor_private() { return this.actor; }
+    get_wm_class() { return this.name; }
+    get_wm_class_instance() { return this.name; }
+    get_title() { return "Private window title"; }
+    get_tile_type() { return 0; }
+    is_above() { return this.above; }
+    make_above() { this.above=true; }
+    unmake_above() { this.above=false; }
+    move_resize_frame(_u,x,y,width,height) { this.frame={x,y,width,height}; this.actor.set_position(x,y); this.actor.set_size(width,height); }
+    move_frame(_u,x,y) { this.move_resize_frame(true,x,y,this.frame.width,this.frame.height); }
+    activate() { display.focus_window=this; display.emit("notify::focus-window"); }
+}
+const settings = {}, callbacks = new Map();
+const bindingSettings = {
+    "org.cinnamon.desktop.keybindings": {"custom-list":["custom0"]},
+    "org.cinnamon.desktop.keybindings.wm": {"close":["<Super>w"], "native-test":["<Primary><Super>Up"]},
+    "org.cinnamon.desktop.keybindings.media-keys": {},
+};
+const settingsSources = {
+    lookup(id) { return id in bindingSettings ? {list_keys:()=>Object.keys(bindingSettings[id])} :
+        id.endsWith(".custom-keybinding") ? {} : null; }
+};
+const gio = {SettingsSchemaSource:{get_default:()=>settingsSources},Settings:{
+    new(id){return {get_value:k=>({get_type_string:()=>Array.isArray(bindingSettings[id][k])?"as":"s"}),get_strv:k=>bindingSettings[id][k]};},
+    new_with_path(){return {get_strv:()=>["<Super>e"]};}
+}};
+const manager = {
+    bindings:new Map(),
+    addHotKey(id,binding,fn) { hotkeys.set(id,{binding,fn}); return true; },
+    removeHotKey(id) { hotkeys.delete(id); }
+};
+const Main = {
+    keybindingManager:manager, layoutManager:Object.assign(new Signals(),{monitors:areas,primaryMonitor:areas[0]}), uiGroup,
+    pushModal(actor){modal=actor;return true;}, popModal(actor){assert.equal(modal,actor);modal=null;}
+};
+const context = {
+    imports:{ui:{main:Main,settings:{BindingDirection:{IN:0},ExtensionSettings: class {
+        constructor(target) { this.target=target; }
+        bindProperty(_dir,key,property,fn){assert.ok(schema[key],key); this.target[property]=Object.hasOwn(settings,key)?settings[key]:JSON.parse(JSON.stringify(schema[key].default)); callbacks.set(key,fn);}
+        setValue(key,value){settings[key]=value; this.target[key]=value;}
+        finalize(){callbacks.clear();}
+    }}},gi:{Gio:gio,Meta:{WindowType:{NORMAL:1},is_wayland_compositor:()=>false},St:{Widget:Actor,BoxLayout:Actor,Label:Actor},
+        Clutter:{EVENT_STOP:1,EVENT_PROPAGATE:0,KEY_Escape:27,EventType:{KEY_PRESS:1}}},
+        mainloop:{timeout_add(_delay,fn){const id=++timerId;timers.set(id,fn);return id;},source_remove(id){timers.delete(id);}},
+        searchPath:[],mintyLayout:{MintyLayout:ML}},
+    global:{display,window_manager:wm,workspace_manager:workspaceManager,stage,ui_scale:1,
+        get_window_actors:()=>windows.map(w=>w.actor),get_current_time:()=>1,
+        logError:error=>errors.push(String(error)),logWarning:message=>warnings.push(message),log:()=>{}},
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(require.resolve("./extension.js"),"utf8"),context);
+const run = code => vm.runInContext(code,context);
+const state = () => context.global.mintywm.state();
+function flush(){let guard=0;while(timers.size){assert.ok(guard++<150,"timers terminate"); const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}}
+function press(id){assert.ok(hotkeys.has("mintywm-"+id),id);hotkeys.get("mintywm-"+id).fn();flush();}
+function open(name,mon=0,space=ws[0]){const w=new Win(name,mon,space);windows.push(w);display.emit("window-created",w);flush();return w;}
+run('init({path:"."}); enable();');flush();
+assert.equal(hotkeys.size,8,"existing native focus-up conflict remains untouched");
+assert.ok(warnings.some(x=>x.includes("keyFocusUp")));
+assert.ok(!hotkeys.has("mintywm-keyClose"));
+const a=open("AppA"), b=open("AppB");
+assert.equal(state().tiled,2);
+assert.ok(a.frame.x+a.frame.width<=b.frame.x || b.frame.x+b.frame.width<=a.frame.x);
+a.activate();press("keyFocusRight");assert.equal(display.focus_window,b);
+const c=open("AppC",1);b.activate();press("keyFocusRight");assert.equal(display.focus_window,c);
+a.activate();press("keyToggleFloat");assert.equal(state().floating,1);assert.equal(state().tiled,2);assert.equal(a.above,true);
+press("keyAlwaysFloat");assert.equal(state().alwaysFloating,true);
+press("keyAlwaysFloat");assert.equal(state().floating,0,"removing rule retiles the focused window");
+press("keyToggleWorkspace");assert.equal(state().on,false);assert.equal(state().tiled,0);
+press("keyToggleWorkspace");assert.equal(state().on,true);
+press("keyToggleTiling");assert.equal(state().globalOn,false);
+press("keyToggleTiling");assert.equal(state().globalOn,true);
+a.maximized=3;a.emit("notify::maximized-horizontally");flush();assert.equal(state().tiled,2,"native maximised window not tiled");
+a.maximized=0;a.emit("notify::maximized-horizontally");flush();assert.equal(state().tiled,3);
+a.space=ws[1];a.emit("workspace-changed");flush();assert.equal(state().tiled,2);
+current=ws[1];wm.emit("switch-workspace");flush();assert.equal(state().tiled,1);
+a.activate();press("keyCheatSheet");assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
+press("keyToggleTiling");assert.match(run("app._cheatStatus.text"),/Paused everywhere/);
+stage.emit("captured-event",{type:()=>1,get_key_symbol:()=>27});assert.equal(modal,null);
+press("keyToggleTiling");
+run("disable()");assert.equal(hotkeys.size,0);assert.equal(timers.size,0);assert.equal(display.signals.size,0);assert.equal(stage.signals.size,0);
+assert.ok(windows.every(w=>w.signals.size===0 && !w.above));
+assert.equal(context.global.mintywm,undefined);
+assert.deepEqual(errors,[]);
+console.log("extension integration simulation: ok");

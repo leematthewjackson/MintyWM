@@ -3,7 +3,7 @@
 //
 // A workspace/monitor keeps an explicit binary tree. Leaves are windows.
 // Splits remember their own orientation and ratio, so a resize or a
-// togglesplit stays put instead of flipping whenever a rectangle goes square.
+// drag resize stays put instead of flipping whenever a rectangle goes square.
 
 var RATIO_MIN = 0.15;
 var RATIO_MAX = 0.85;
@@ -14,8 +14,8 @@ function clampRatio(r) {
     return Math.round(c * 1000) / 1000;
 }
 
-function leaf(id, pseudo) {
-    return { kind: "leaf", id: id, pseudo: !!pseudo };
+function leaf(id) {
+    return { kind: "leaf", id: id };
 }
 
 function split(horizontal, ratio, a, b) {
@@ -34,12 +34,6 @@ function inOrder(node, out) {
     return list;
 }
 
-function findLeaf(node, id) {
-    if (!node) return null;
-    if (node.kind === "leaf") return node.id === id ? node : null;
-    return findLeaf(node.a, id) || findLeaf(node.b, id);
-}
-
 function removeId(node, id) {
     if (!node) return null;
     if (node.kind === "leaf") return node.id === id ? null : node;
@@ -51,54 +45,15 @@ function removeId(node, id) {
     return split(node.horizontal, node.ratio, a, b);
 }
 
-function mapTree(node, fn) {
-    if (!node) return null;
-    if (node.kind === "leaf") return fn(node);
-    var a = mapTree(node.a, fn);
-    var b = mapTree(node.b, fn);
-    var next = fn(split(node.horizontal, node.ratio, a, b));
-    return next || split(node.horizontal, node.ratio, a, b);
-}
-
 // Replace the leaf `atId` with a split. The existing leaf stays on side A
 // (it keeps its place); the new window is side B, which is the dwindle tail.
 function insertAt(node, atId, id, horizontal) {
-    if (!node) return leaf(id, false);
+    if (!node) return leaf(id);
     if (node.kind === "leaf") {
         if (node.id !== atId) return node;
-        return split(horizontal, 0.5, node, leaf(id, false));
+        return split(horizontal, 0.5, node, leaf(id));
     }
     return split(node.horizontal, node.ratio, insertAt(node.a, atId, id, horizontal), insertAt(node.b, atId, id, horizontal));
-}
-
-function parentOf(node, id, path) {
-    if (!node || node.kind === "leaf") return null;
-    var here = path || [];
-    if (node.a && node.a.kind === "leaf" && node.a.id === id) return { node: node, side: "a", path: here };
-    if (node.b && node.b.kind === "leaf" && node.b.id === id) return { node: node, side: "b", path: here };
-    var left = parentOf(node.a, id, here.concat(["a"]));
-    if (left) return left;
-    return parentOf(node.b, id, here.concat(["b"]));
-}
-
-function ancestorChain(node, id, path, out) {
-    var list = out || [];
-    if (!node || node.kind === "leaf") return list;
-    var here = path || [];
-    if (containsId(node.a, id)) {
-        list.push({ horizontal: node.horizontal, side: "a", path: here, ratio: node.ratio });
-        ancestorChain(node.a, id, here.concat(["a"]), list);
-    } else if (containsId(node.b, id)) {
-        list.push({ horizontal: node.horizontal, side: "b", path: here, ratio: node.ratio });
-        ancestorChain(node.b, id, here.concat(["b"]), list);
-    }
-    return list;
-}
-
-function containsId(node, id) {
-    if (!node) return false;
-    if (node.kind === "leaf") return node.id === id;
-    return containsId(node.a, id) || containsId(node.b, id);
 }
 
 function setRatioAt(node, path, ratio) {
@@ -106,77 +61,6 @@ function setRatioAt(node, path, ratio) {
     if (!path || path.length === 0) return split(node.horizontal, ratio, node.a, node.b);
     if (path[0] === "a") return split(node.horizontal, node.ratio, setRatioAt(node.a, path.slice(1), ratio), node.b);
     return split(node.horizontal, node.ratio, node.a, setRatioAt(node.b, path.slice(1), ratio));
-}
-
-function setHorizontalAt(node, path, horizontal) {
-    if (!node || node.kind === "leaf") return node;
-    if (!path || path.length === 0) return split(horizontal, node.ratio, node.a, node.b);
-    if (path[0] === "a") return split(node.horizontal, node.ratio, setHorizontalAt(node.a, path.slice(1), horizontal), node.b);
-    return split(node.horizontal, node.ratio, node.a, setHorizontalAt(node.b, path.slice(1), horizontal));
-}
-
-function toggleSplit(node, id) {
-    var parent = parentOf(node, id);
-    if (!parent) return node;
-    return setHorizontalAt(node, parent.path, !parent.node.horizontal);
-}
-
-function togglePseudo(node, id) {
-    return mapTree(node, function (n) {
-        if (n.kind === "leaf" && n.id === id) return leaf(n.id, !n.pseudo);
-        return n;
-    });
-}
-
-function swapLeaves(node, a, b) {
-    if (a === b || !findLeaf(node, a) || !findLeaf(node, b)) return node;
-    var la = findLeaf(node, a);
-    var lb = findLeaf(node, b);
-    return mapTree(node, function (n) {
-        if (n.kind !== "leaf") return n;
-        if (n.id === a) return leaf(b, lb.pseudo);
-        if (n.id === b) return leaf(a, la.pseudo);
-        return n;
-    });
-}
-
-// Put this window on the left of a fresh root split, so it becomes the big slot.
-function makeFirst(node, id) {
-    var found = findLeaf(node, id);
-    if (!found || !node || node.kind === "leaf") return node;
-    var rest = removeId(node, id);
-    if (!rest) return leaf(id, found.pseudo);
-    return split(true, 0.5, leaf(id, found.pseudo), rest);
-}
-
-function nearestSplit(node, id, axis) {
-    // axis "h" = a horizontal split (it controls width). "v" = vertical.
-    var chain = ancestorChain(node, id);
-    var i;
-    for (i = chain.length - 1; i >= 0; i--) {
-        var horizontal = axis === "h";
-        if (!!chain[i].horizontal === horizontal) return chain[i];
-    }
-    return null;
-}
-
-function resizeAlong(node, id, axis, delta) {
-    var hit = nearestSplit(node, id, axis);
-    if (!hit) return null;
-    var sign = hit.side === "a" ? 1 : -1;
-    var next = clampRatio(hit.ratio + sign * delta);
-    if (next === clampRatio(hit.ratio)) return null;
-    return setRatioAt(node, hit.path, next);
-}
-
-// Classic grow/shrink: move the leaf's own parent divider, whichever way it runs.
-function resizeParent(node, id, delta) {
-    var parent = parentOf(node, id);
-    if (!parent) return null;
-    var sign = parent.side === "a" ? 1 : -1;
-    var next = clampRatio(parent.node.ratio + sign * delta);
-    if (next === clampRatio(parent.node.ratio)) return null;
-    return setRatioAt(node, parent.path, next);
 }
 
 function insetSafe(rect, pad) {
@@ -245,7 +129,6 @@ function layoutTree(node, area, innerGap, outerGap) {
             cells.push({
                 id: n.id,
                 rect: { x: placed.x, y: placed.y, width: placed.width, height: placed.height },
-                pseudo: !!n.pseudo,
                 chain: chain,
             });
             return;
@@ -332,23 +215,6 @@ function solve(tree, area, inner, outer, minW, minH, mins, priority) {
     return best || { cells: [], overflow: order.slice(), inner: 0, outer: 0 };
 }
 
-function pseudoRect(rect, percent) {
-    var p = Math.max(20, Math.min(90, percent || 60)) / 100;
-    var w = Math.max(1, Math.round(rect.width * p));
-    var h = Math.max(1, Math.round(rect.height * p));
-    return clampRectInside({
-        x: rect.x + Math.round((rect.width - w) / 2),
-        y: rect.y + Math.round((rect.height - h) / 2),
-        width: w,
-        height: h,
-    }, rect);
-}
-
-function soleRect(area, innerGap, outerGap) {
-    var cells = layoutTree(leaf("only", false), area, innerGap, outerGap);
-    return cells.length ? cells[0].rect : { x: area.x, y: area.y, width: area.width, height: area.height };
-}
-
 function cascadeRect(area, index, percent) {
     var p = Math.max(20, Math.min(90, percent || 60)) / 100;
     var w = Math.max(1, Math.min(area.width, Math.round(area.width * p)));
@@ -400,10 +266,6 @@ function focusDirection(from, candidates, dir) {
     return best;
 }
 
-function layoutCells(node, area, inner, outer) {
-    return layoutTree(node, area, inner, outer);
-}
-
 // ids: windows that should be in the tree, earliest first.
 // opt.focusId: leaf to split for the first insertion (dwindle: the focused one).
 // opt.reinsert: ids to pull out and put back as the newest tail.
@@ -430,7 +292,7 @@ function reconcile(tree, ids, opt) {
     var inner = opt.inner || 0;
     var outer = opt.outer || 0;
     function add(id, at) {
-        if (!t) { t = leaf(id, false); return id; }
+        if (!t) { t = leaf(id); return id; }
         var cells = layoutTree(t, area, inner, outer);
         var target = null;
         var c;
@@ -458,25 +320,9 @@ function reconcile(tree, ids, opt) {
     return t;
 }
 
-function evenSplits(node) {
-    if (!node || node.kind === "leaf") return node;
-    return split(node.horizontal, 0.5, evenSplits(node.a), evenSplits(node.b));
-}
-
-function applyRatios(node, ratios) {
-    var i = 0;
-    function walk(n) {
-        if (!n || n.kind === "leaf") return n;
-        var ratio = ratios && typeof ratios[i] === "number" ? ratios[i] : n.ratio;
-        i++;
-        return split(n.horizontal, ratio, walk(n.a), walk(n.b));
-    }
-    return walk(node);
-}
-
 function serialize(node) {
     if (!node) return null;
-    if (node.kind === "leaf") return { k: "l", p: node.pseudo ? 1 : 0 };
+    if (node.kind === "leaf") return { k: "l" };
     return { k: "s", h: node.horizontal ? 1 : 0, r: node.ratio, a: serialize(node.a), b: serialize(node.b) };
 }
 
@@ -496,8 +342,7 @@ function assignLeaves(skel, ids) {
         if (!n) return null;
         if (n.k === "l" || n.kind === "leaf") {
             var id = ids[i++];
-            var pseudo = n.p ? true : !!n.pseudo;
-            return leaf(id, pseudo);
+            return leaf(id);
         }
         var horizontal = n.h !== undefined ? !!n.h : !!n.horizontal;
         var ratio = n.r !== undefined ? n.r : n.ratio;
@@ -526,38 +371,18 @@ function shiftKeyMap(obj, removed, count) {
 }
 
 // ---- default keys ----------------------------------------------------------
-// One set, Hyprland / Omarchy shaped. Super+arrows stays with Cinnamon.
-// Super+P and Super+O stay with Cinnamon too (monitors, orientation lock),
-// so pseudotile and pop-out are Super+Shift+P and Super+Shift+O.
-// The cheat sheet is Ctrl+Super+/, because Super+/ often never reaches an extension.
+// Tiling-only keys. Super+arrows stays with Cinnamon.
 
 var KEY_LABELS = [
     ["keyToggleTiling", "Pause or resume tiling everywhere"],
     ["keyToggleWorkspace", "Tiling on or off for this workspace"],
     ["keyToggleFloat", "Float or tile the focused window"],
     ["keyAlwaysFloat", "Always float this app, or stop"],
-    ["keyPop", "Pop the window out and pin it"],
-    ["keyFullscreen", "Fullscreen"],
-    ["keyMaximize", "Fill the work area"],
-    ["keyMonocle", "Monocle (one window, gaps kept)"],
-    ["keyToggleSplit", "Toggle split direction"],
-    ["keyPseudo", "Pseudotile (float size inside the tile)"],
-    ["keyClose", "Close the window"],
     ["keyFocusLeft", "Focus left"],
     ["keyFocusRight", "Focus right"],
     ["keyFocusUp", "Focus up"],
     ["keyFocusDown", "Focus down"],
-    ["keySwapLeft", "Swap left"],
-    ["keySwapRight", "Swap right"],
-    ["keySwapUp", "Swap up"],
-    ["keySwapDown", "Swap down"],
-    ["keyGrowWidth", "Make the focused tile wider"],
-    ["keyShrinkWidth", "Make the focused tile narrower"],
-    ["keyGrowHeight", "Make the focused tile taller"],
-    ["keyShrinkHeight", "Make the focused tile shorter"],
-    ["keyResetSizes", "Even out tile sizes on this workspace"],
-    ["keyRetile", "Re-tile now"],
-    ["keyCheatSheet", "Show this cheat sheet"],
+    ["keyCheatSheet", "Show status and shortcuts"],
 ];
 
 var DEFAULT_KEYS = {
@@ -565,27 +390,10 @@ var DEFAULT_KEYS = {
     keyToggleWorkspace: "<Super><Alt>t",
     keyToggleFloat: "<Super>t",
     keyAlwaysFloat: "<Super><Shift>t",
-    keyPop: "<Super><Shift>o",
-    keyFullscreen: "<Super>f",
-    keyMaximize: "<Super><Alt>f",
-    keyMonocle: "<Super><Control>f",
-    keyToggleSplit: "<Super>j",
-    keyPseudo: "<Super><Shift>p",
-    keyClose: "<Super>w",
     keyFocusLeft: "<Super><Control>Left",
     keyFocusRight: "<Super><Control>Right",
     keyFocusUp: "<Super><Control>Up",
     keyFocusDown: "<Super><Control>Down",
-    keySwapLeft: "<Super><Control><Shift>Left",
-    keySwapRight: "<Super><Control><Shift>Right",
-    keySwapUp: "<Super><Control><Shift>Up",
-    keySwapDown: "<Super><Control><Shift>Down",
-    keyGrowWidth: "<Super>equal",
-    keyShrinkWidth: "<Super>minus",
-    keyGrowHeight: "<Super><Shift>equal",
-    keyShrinkHeight: "<Super><Shift>minus",
-    keyResetSizes: "<Super><Control>equal",
-    keyRetile: "<Super><Shift>r",
     keyCheatSheet: "<Super><Control>slash",
 };
 
@@ -595,32 +403,20 @@ var MintyLayout = {
     inOrder: inOrder,
     removeId: removeId,
     insertAt: insertAt,
-    toggleSplit: toggleSplit,
-    togglePseudo: togglePseudo,
-    swapLeaves: swapLeaves,
-    makeFirst: makeFirst,
-    resizeAlong: resizeAlong,
-    resizeParent: resizeParent,
     setRatioAt: setRatioAt,
     layoutTree: layoutTree,
     solve: solve,
-    pseudoRect: pseudoRect,
-    soleRect: soleRect,
     cascadeRect: cascadeRect,
     clampOrigin: clampOrigin,
     clampRectInside: clampRectInside,
     ratioAt: ratioAt,
     focusDirection: focusDirection,
     reconcile: reconcile,
-    applyRatios: applyRatios,
-    evenSplits: evenSplits,
     serialize: serialize,
     assignLeaves: assignLeaves,
     shiftKeyMap: shiftKeyMap,
     KEY_LABELS: KEY_LABELS,
     DEFAULT_KEYS: DEFAULT_KEYS,
-    ancestorChain: ancestorChain,
-    parentOf: parentOf,
 };
 
 if (typeof module === "object" && module.exports) module.exports = { MintyLayout: MintyLayout };

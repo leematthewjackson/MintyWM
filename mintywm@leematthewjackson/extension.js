@@ -12,26 +12,13 @@
 // PURPOSE. See the GNU General Public License (the LICENSE file) for details.
 //
 //
-// Hyprland-style dwindle auto-tiling:
-//   - each workspace keeps a real split tree (orientation + ratio stick)
-//   - one key set, Hyprland / Omarchy shaped. Remap any of them in the settings
-//   - Ctrl+Super+arrows move focus, Ctrl+Super+Shift+arrows swap
-//     (Super+arrows stays with Cinnamon's own snapping)
-//   - Super+T float, Super+F fullscreen, Super+J togglesplit, Ctrl+Super+/ cheat sheet
-//   - Windows that do not fit float, and stay where you leave them. The oldest
-//     one rejoins the layout when a tiled window closes.
-//   - A new tiled window stays hidden until it is already in its tile, so it
-//     does not flash where the app last left it. Floating windows, and
-//     workspaces where tiling is off, are never hidden for this.
-//   - Super+Shift+P pseudotile, Super+Shift+O pop-out (bare Super+P / Super+O
-//     belong to Cinnamon: monitors and orientation lock)
-// Settings: System Settings > Extensions > MintyWM > the gear button. Changes apply live.
-// The values in CONFIG below are the defaults (they must match settings-schema.json);
-// they are overwritten by whatever is saved in the settings.
-// Something not tiling? In Looking Glass (Alt+F2, lg) run  global.mintywm.dump()  to see why.
+// MintyWM 2.0: Back to Basics. Automatic dwindle tiling, floating rules,
+// directional focus, and a live status/shortcut popup. Cinnamon owns the rest.
+// Geometry is isolated in mintyLayout.js; settings and lifecycle live here.
 
 const Main = imports.ui.main;
 const Meta = imports.gi.Meta;
+const Gio = imports.gi.Gio;
 const St = imports.gi.St;
 const Clutter = imports.gi.Clutter;
 const Mainloop = imports.mainloop;
@@ -49,103 +36,51 @@ function loadLayout(path) {
 
 const CONFIG = {
     keyToggleTiling: "<Super><Control>t",
-    keyToggleFloat: "<Super>t",
-    keyRetile: "<Super><Shift>r",
-    keyAlwaysFloat: "<Super><Shift>t",
     keyToggleWorkspace: "<Super><Alt>t",
-    keyResetSizes: "<Super><Control>equal",
-    keyPop: "<Super><Shift>o",
-    keyFullscreen: "<Super>f",
-    keyMaximize: "<Super><Alt>f",
-    keyMonocle: "<Super><Control>f",
-    keyToggleSplit: "<Super>j",
-    keyPseudo: "<Super><Shift>p",
-    keyClose: "<Super>w",
+    keyToggleFloat: "<Super>t",
+    keyAlwaysFloat: "<Super><Shift>t",
     keyFocusLeft: "<Super><Control>Left",
     keyFocusRight: "<Super><Control>Right",
     keyFocusUp: "<Super><Control>Up",
     keyFocusDown: "<Super><Control>Down",
-    keySwapLeft: "<Super><Control><Shift>Left",
-    keySwapRight: "<Super><Control><Shift>Right",
-    keySwapUp: "<Super><Control><Shift>Up",
-    keySwapDown: "<Super><Control><Shift>Down",
-    keyGrowWidth: "<Super>equal",
-    keyShrinkWidth: "<Super>minus",
-    keyGrowHeight: "<Super><Shift>equal",
-    keyShrinkHeight: "<Super><Shift>minus",
     keyCheatSheet: "<Super><Control>slash",
-    resizeStep: 5,     // % of the space a grow/shrink key press moves a divider
-    // Legacy positional ratios, kept so an upgrade can seed the split tree once.
-    splitRatios: {},
-    // Split trees, per workspace and monitor. Leaves carry no window id; they are
-    // zipped back onto the current windows when the counts still match.
-    layoutTrees: {},
-    noTileWorkspaces: "",    // workspace numbers where tiling is off, e.g. "4, 9" or "7-9"
-    // Optional. Off so Grouped window list keeps Super+1..9 unless you ask.
-    superNumWorkspaces: false,
-    innerGap: 8,     // pixels between windows
-    outerGap: 8,     // pixels between windows and screen/panel edges
-    minTileWidth: 200,   // never make a tile smaller than this; extra windows are left alone
-    minTileHeight: 120,  // (set both to 0 to tile without limit)
-    floatSizePercent: 60,    // size of a window you float when it has no sensible old size
-    floatOnTop: true,        // keep floating windows above the tiled ones
-    settleMs: 100,   // quiet time after the last event before re-tiling (trailing debounce)
-    settleMaxMs: 400, // ...but never wait longer than this during a constant stream of events
-    notify: true,    // show a notification when toggling
-    debug: false,    // log why each window is (not) tiled after every layout pass
-    // Apps that open floating. wmclass: the window class (case ignored; * matches anything).
-    // title: optional; only windows whose title contains this text. enabled: false = ignored.
+    innerGap: 8,
+    outerGap: 8,
+    minTileWidth: 200,
+    minTileHeight: 120,
+    floatSizePercent: 60,
+    floatOnTop: true,
     floatRules: [
-        { enabled: true, wmclass: "cinnamon-settings*", title: "" },   // Cinnamon Settings and its pages
-        { enabled: true, wmclass: "xlet-settings*", title: "" },       // applet / extension / desklet settings
-        { enabled: true, wmclass: "fontforge*", title: "" },           // font editor: many small tool windows
-        { enabled: true, wmclass: "gnome-font-viewer*", title: "" },   // font preview
-        { enabled: true, wmclass: "copyq*", title: "" },               // clipboard manager
+        { enabled: true, wmclass: "cinnamon-settings*", title: "" },
+        { enabled: true, wmclass: "xlet-settings*", title: "" },
+        { enabled: true, wmclass: "fontforge*", title: "" },
+        { enabled: true, wmclass: "gnome-font-viewer*", title: "" },
+        { enabled: true, wmclass: "copyq*", title: "" },
     ],
-    // Borders. Sizes are in px and are multiplied by Cinnamon's UI scale.
+    noTileWorkspaces: "",
+    layoutTrees: {},
     borders: true,
-    focusColor: "rgb(0,255,204)",   // focused window
-    floatColor: "rgb(255,0,255)",   // floating window
+    focusColor: "rgb(0,255,204)",
+    floatColor: "rgb(255,0,255)",
     borderWidth: 2,
-    cornerRadius: 8,         // your theme's window corner radius (the border follows it)
-    cornerEach: true,        // true = use the four values below instead of cornerRadius
-    radiusTopLeft: 11,       // rounded top corners, square bottom ones: how most themes draw windows
+    cornerRadius: 8,
+    cornerEach: true,
+    radiusTopLeft: 11,
     radiusTopRight: 11,
     radiusBottomLeft: 0,
     radiusBottomRight: 0,
+    settleMs: 100,
+    settleMaxMs: 400,
 };
 
-const HK_TILING = "mintywm-toggle-tiling";
-const HK_FLOAT = "mintywm-toggle-float";
-const HK_RETILE = "mintywm-retile";
-const HK_RULE = "mintywm-always-float";
-const HK_WS = "mintywm-toggle-workspace";
-const HK_RESET = "mintywm-reset-sizes";
+const KEY_IDS = ["keyToggleTiling", "keyToggleWorkspace", "keyToggleFloat", "keyAlwaysFloat", "keyFocusLeft", "keyFocusRight", "keyFocusUp", "keyFocusDown", "keyCheatSheet"];
 
-const KEY_IDS = [
-    "keyToggleTiling", "keyToggleFloat", "keyRetile", "keyAlwaysFloat", "keyToggleWorkspace",
-    "keyResetSizes", "keyPop", "keyFullscreen", "keyMaximize",
-    "keyMonocle", "keyToggleSplit", "keyPseudo", "keyClose", "keyFocusLeft", "keyFocusRight",
-    "keyFocusUp", "keyFocusDown", "keySwapLeft", "keySwapRight", "keySwapUp", "keySwapDown",
-    "keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyCheatSheet",
-];
-
-// Removed from the settings. Still cleared so a reload does not leave the old hotkey.
-const RETIRED_KEYS = [
-    "keyFocusNext", "keyFocusPrev", "keySwapNext", "keySwapPrev",
-    "keyMakeFirst", "keyGrow", "keyShrink",
-];
-
+// Release old extension-owned grabs on reload; never touch Cinnamon bindings.
+const RETIRED_KEYS = ["keyRetile", "keyResetSizes", "keyPop", "keyFullscreen", "keyMaximize", "keyMonocle", "keyToggleSplit", "keyPseudo", "keyClose", "keySwapLeft", "keySwapRight", "keySwapUp", "keySwapDown", "keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyFocusNext", "keyFocusPrev", "keySwapNext", "keySwapPrev", "keyMakeFirst", "keyGrow", "keyShrink"];
 const NO_MARKS = { focus: false, float: false };
-
-// The applet and the extension share a set of change callbacks on `global`.
-function isListenerSet(s) {
-    return !!s && typeof s.add === "function" && typeof s.delete === "function" && typeof s[Symbol.iterator] === "function";
-}
 
 // Geometry lives in mintyLayout.js (node-tested). What stays here is the
 // window-matching and the workspace-list parsing, which talk to settings text.
-
 
 // Case-insensitive match where * stands for any text. An empty pattern matches nothing.
 // Compiled patterns are cached; call clearGlobCache() when the rules change.
@@ -247,6 +182,58 @@ function oneKeyLabel(accel) {
 }
 // --- layout:end
 
+// Compare equivalent modifier spellings without writing to desktop settings.
+function bindingIdentity(binding) {
+    const text = String(binding || "").trim().toLowerCase();
+    const aliases = { primary: "control", ctrl: "control", mod4: "super" };
+    const modifiers = (text.match(/<[^>]+>/g) || []).map((m) => {
+        const name = m.slice(1, -1);
+        return aliases[name] || name;
+    }).filter((v, n, all) => all.indexOf(v) === n).sort();
+    const key = text.replace(/<[^>]+>/g, "");
+    return key ? modifiers.join("+") + ":" + key : "";
+}
+
+// The keybinding manager can reject a grab. Also inspect native and custom bindings
+// before asking it, so deliberately configured desktop shortcuts keep priority.
+function desktopBindings() {
+    const used = new Set();
+    function add(bindings) {
+        for (const binding of bindings || []) {
+            const key = bindingIdentity(binding);
+            if (key) used.add(key);
+        }
+    }
+    try {
+        const source = Gio.SettingsSchemaSource.get_default();
+        const base = "org.cinnamon.desktop.keybindings";
+        for (const id of [base, base + ".wm", base + ".media-keys"]) {
+            const schema = source.lookup(id, true);
+            if (!schema) continue;
+            const settings = Gio.Settings.new(id);
+            for (const key of schema.list_keys()) {
+                if (key !== "custom-list" && settings.get_value(key).get_type_string() === "as") {
+                    add(settings.get_strv(key));
+                }
+            }
+            if (id === base && source.lookup(base + ".custom-keybinding", true)) {
+                for (const name of settings.get_strv("custom-list")) {
+                    if (name === "__dummy__") continue;
+                    const custom = Gio.Settings.new_with_path(base + ".custom-keybinding",
+                        "/org/cinnamon/desktop/keybindings/custom-keybindings/" + name + "/");
+                    add(custom.get_strv("binding"));
+                }
+            }
+        }
+    } catch (e) { global.logWarning("MintyWM: could not inspect native shortcut conflicts: " + e); }
+    // Other extensions/applets and media shortcuts may also be registered here.
+    const manager = Main.keybindingManager;
+    if (manager.bindings && typeof manager.bindings.values === "function") {
+        for (const entry of manager.bindings.values()) add(entry.bindings);
+    }
+    return used;
+}
+
 class MintyWM {
     constructor() {
         this._order = [];            // every window we know about, in arrival order
@@ -267,26 +254,24 @@ class MintyWM {
         this._minSize = new Map();   // window -> { w, h }: it refused to be made smaller than this
         this._overflow = new Set();  // windows that did not fit, floating until there is room
         this._parked = [];           // those windows, oldest first
-        this._parkTold = new Set();  // already told the user this window did not fit
         this._parkSpot = new Set();  // already given a float position; never auto-move again
         this._relayout = 0;          // follow-up passes after a window refuses its tile
-        this._note = null;           // the one on-screen notice; a newer action replaces it
         this._trees = {};            // "workspace:monitor" -> split tree
         this._treeSaveId = 0;
         this._usedSave = {};         // saved tree applied at most once per key per session
         this._reinsert = new Set();  // windows that should rejoin the tree as the newest leaf
-        this._modes = {};            // "workspace:monitor" -> "monocle" | "max" | absent
         this._wids = new Map();      // window -> stable id for this session
         this._widNext = 1;
         this._cells = new Map();     // window -> { key, area, rect, chain, id }
-        this._hidden = new Set();    // actors hidden by monocle / maximize
         this._veil = new Set();        // new windows hidden until the first tile sticks
         this._veilTimers = new Map();  // window -> cap timer, so nothing stays invisible
         this._cheat = null;
         this._cheatKey = 0;
         this._cheatModal = false;
-        this._cheatEsc = false;
-        this._writingKeys = false;
+        this._cheatStatus = null;
+        this._cheatKeys = null;
+        this._cheatFocus = null;
+        this._boundKeys = new Map();
         this._borders = new Map();      // window -> { box, parent, sig, style, shown }
         this._lastFocus = null;
         this._settings = null;
@@ -295,9 +280,7 @@ class MintyWM {
         this._decided = new Set();      // windows whose rule check is done
         this._above = new Set();        // windows WE pinned on top (never touch ones the user pinned)
         this._noTile = new Set();       // workspace numbers (1-based) where tiling is off
-        this._lastDump = "";
         this._wayland = false;
-        this._wsKeyWarned = false;   // one notice if Super+1..9 are still taken
     }
 
     enable() {
@@ -337,6 +320,7 @@ class MintyWM {
             // or a resume, so lay out once more a little later.
             this._later(1000, () => this._settle());
         });
+        this._connect(global.display, "window-entered-monitor", () => this._settle(), true);
         this._connect(global.display, "workareas-changed", () => {
             this._minSize.clear();
             this._settle();
@@ -347,38 +331,17 @@ class MintyWM {
             (wm, index) => this._onWorkspaceRemoved(index), true);
         this._connect(global.display, "notify::focus-window", () => this._onFocus());
 
-        // Read-only view for the status applet (it lives in the same process).
-        const self = this;
+        // Local diagnostic interface (Looking Glass). No panel applet required.
         global.mintywm = {
-            // on: is tiling active on the workspace you are looking at?
-            get on() { return self._tilingHere(global.workspace_manager.get_active_workspace()); },
-            get globalOn() { return self._tilingOn; },
-            get workspace() { return self._workspaceNumber(); },
-            get tiled() { return self._counts().tiled; },
-            get floating() { return self._counts().floating; },
-            // Everything above in one go (one pass over the windows).
-            state() { return self._state(); },
-            keys() { return self._keyRows(); },
-            showCheat() { self._toggleCheat(); },
-            toggleTiling() { self.toggleTiling(); },
-            toggleWorkspace() { self.toggleWorkspace(); },
-            retile() { self.retile(); },
-            resetSizes() { self.resetSizes(); },
-            // Older applets: un-pause tiling if it is paused everywhere, otherwise flip it
-            // for this workspace.
-            toggle() { if (!self._tilingOn) self.toggleTiling(); else self.toggleWorkspace(); },
-            // Why is each window tiled or not? Written to the log and returned as text.
-            dump() { const text = self._dump(); global.log(text); return text; },
+            state: () => this._state(),
+            keys: () => this._keyRows(),
+            dump: () => { const result = this._dump(); global.log(result); return result; },
         };
-        // The applet adds a callback here and we call it whenever something changes.
-        // The set outlives the extension, so the applet can be loaded before or after us.
-        if (!isListenerSet(global.mintywmListeners)) global.mintywmListeners = new Set();
 
         this._bindKeys();
 
         for (const actor of global.get_window_actors()) this._consider(actor.meta_window);
         this._lastFocus = global.display.focus_window;
-        this._migrateSavedKeys();
         this._retile();
     }
 
@@ -388,9 +351,8 @@ class MintyWM {
         }
         this._unbindWorkspaceKeys();
         this._hideCheat();
-        this._dismissNote();
         this._revealAll();
-        this._unhideAll();
+        if (this._treeSaveId) this._saveTreesNow();
         if (this._settings) {
             try { this._settings.finalize(); } catch (e) {}
             this._settings = null;
@@ -428,15 +390,11 @@ class MintyWM {
         this._minSize.clear();
         this._overflow.clear();
         this._parked = [];
-        this._parkTold.clear();
         this._parkSpot.clear();
         this._relayout = 0;
         this._cells.clear();
-        if (this._treeSaveId) this._saveTreesNow();
         this._trees = {};
         this._treeSaveId = 0;
-        this._modes = {};
-        this._hidden.clear();
         this._veil.clear();
         this._veilTimers.clear();
         this._settleId = 0;
@@ -445,7 +403,6 @@ class MintyWM {
         this._lookId = 0;
         this._stuckId = 0;
         this._lastFocus = null;
-        this._changed();   // the applet now shows that the extension is off
     }
 
     // ----- settings --------------------------------------------------------
@@ -462,85 +419,17 @@ class MintyWM {
             const dir = Settings.BindingDirection.IN;
             for (const k of KEYS) this._settings.bindProperty(dir, k, k, () => this._onKeyChanged(), null);
             for (const k of LOOK) this._settings.bindProperty(dir, k, k, () => this._onLookChanged(), null);
-            this._settings.bindProperty(dir, "notify", "notify", null, null);
-            this._settings.bindProperty(dir, "resizeStep", "resizeStep", null, null);
-            this._settings.bindProperty(dir, "splitRatios", "splitRatios", null, null);
-            this._settings.bindProperty(dir, "layoutTrees", "layoutTrees", () => this._settle(), null);
-            this._settings.bindProperty(dir, "debug", "debug", () => { this._lastDump = ""; this._debugLog(); }, null);
+            this._settings.bindProperty(dir, "layoutTrees", "layoutTrees", null, null);
             this._settings.bindProperty(dir, "floatRules", "floatRules", () => this._reapplyRules(), null);
             this._settings.bindProperty(dir, "noTileWorkspaces", "noTileWorkspaces", () => this._onWorkspacesChanged(), null);
-            this._settings.bindProperty(dir, "superNumWorkspaces", "superNumWorkspaces", () => this._onKeyChanged(), null);
         } catch (e) {
             global.logError(e);
         }
     }
 
     _onKeyChanged() {
-        if (this._writingKeys) return;
         this._bindKeys();
-    }
-
-    // Earlier test builds used Super+arrows, then a separate Classic set.
-    // If a saved binding is still exactly one of those, move it to the current default.
-    // A binding you changed yourself is left alone.
-    _migrateSavedKeys() {
-        const legacy = {
-            keyToggleTiling: "<Super>t",
-            keyToggleFloat: "<Super>f",
-            keyAlwaysFloat: "<Super><Shift>f",
-            keyFullscreen: "<Super><Control>f",
-            keyMonocle: "<Super><Control><Alt>f",
-            keyToggleSplit: "<Super><Control>j",
-            keyGrowWidth: "<Super><Control>l",
-            keyShrinkWidth: "<Super><Control>h",
-            keyGrowHeight: "<Super><Control><Shift>l",
-            keyShrinkHeight: "<Super><Control><Shift>h",
-            keyResetSizes: "<Super>equal",
-            keyRetile: "<Super><Shift>t",
-            keyCheatSheet: "<Super>slash",
-            keyFocusLeft: "<Super>Left",
-            keyFocusRight: "<Super>Right",
-            keyFocusUp: "<Super>Up",
-            keyFocusDown: "<Super>Down",
-            keySwapLeft: "<Super><Shift>Left",
-            keySwapRight: "<Super><Shift>Right",
-            keySwapUp: "<Super><Shift>Up",
-            keySwapDown: "<Super><Shift>Down",
-        };
-        const want = ML && ML.DEFAULT_KEYS;
-        if (!this._settings || !want) return;
-        const oldCheat = { "<Super>k": true, "<Super>slash": true, "<Super>question": true };
-        // 0.10 shipped these. Cinnamon already owns them, so an untouched copy
-        // moves to the 1.1 default. A binding you chose yourself is left alone.
-        const clashes = {
-            keyPop: "<Super>o",                 // orientation lock
-            keyPseudo: "<Super>p",              // switch monitor configurations
-            keyResetSizes: "<Super><Alt>equal", // magnifier zoom in
-        };
-        let changed = false;
-        this._writingKeys = true;
-        try {
-            for (const key of KEY_IDS) {
-                if (key === "keyCheatSheet") {
-                    if (!oldCheat[CONFIG.keyCheatSheet] || CONFIG.keyCheatSheet === want.keyCheatSheet) continue;
-                } else if (!Object.prototype.hasOwnProperty.call(legacy, key) || CONFIG[key] !== legacy[key] || legacy[key] === want[key]) {
-                    continue;
-                }
-                this._settings.setValue(key, want[key]);
-                CONFIG[key] = want[key];
-                changed = true;
-            }
-            for (const key of Object.keys(clashes)) {
-                if (CONFIG[key] !== clashes[key] || clashes[key] === want[key]) continue;
-                this._settings.setValue(key, want[key]);
-                CONFIG[key] = want[key];
-                changed = true;
-            }
-        } catch (e) {
-            global.logError(e);
-        }
-        this._writingKeys = false;
-        if (changed) this._bindKeys();
+        this._refreshCheatKeys();
     }
 
     // (Re)register every hotkey from CONFIG. Safe to call repeatedly.
@@ -548,157 +437,48 @@ class MintyWM {
         const fns = {
             keyToggleTiling: () => this.toggleTiling(),
             keyToggleFloat: () => this.toggleFloat(),
-            keyRetile: () => this.retile(),
             keyAlwaysFloat: () => this.alwaysFloat(),
             keyToggleWorkspace: () => this.toggleWorkspace(),
-            keyResetSizes: () => this.resetSizes(),
-            keyPop: () => this.popWindow(),
-            keyFullscreen: () => this.toggleFullscreen(),
-            keyMaximize: () => this.toggleMode("max"),
-            keyMonocle: () => this.toggleMode("monocle"),
-            keyToggleSplit: () => this.toggleSplit(),
-            keyPseudo: () => this.togglePseudo(),
-            keyClose: () => this.closeWindow(),
             keyFocusLeft: () => this.focusDir("left"),
             keyFocusRight: () => this.focusDir("right"),
             keyFocusUp: () => this.focusDir("up"),
             keyFocusDown: () => this.focusDir("down"),
-            keySwapLeft: () => this.swapDir("left"),
-            keySwapRight: () => this.swapDir("right"),
-            keySwapUp: () => this.swapDir("up"),
-            keySwapDown: () => this.swapDir("down"),
-            keyGrowWidth: () => this.resizeAxis("h", 1),
-            keyShrinkWidth: () => this.resizeAxis("h", -1),
-            keyGrowHeight: () => this.resizeAxis("v", 1),
-            keyShrinkHeight: () => this.resizeAxis("v", -1),
             keyCheatSheet: () => this._toggleCheat(),
         };
-        for (const old of RETIRED_KEYS) {
-            try { Main.keybindingManager.removeHotKey("mintywm-" + old); } catch (e) {}
+        // Clear only MintyWM-owned IDs, including those from version 1.x.
+        for (const key of KEY_IDS.concat(RETIRED_KEYS)) {
+            try { Main.keybindingManager.removeHotKey("mintywm-" + key); } catch (e) {}
         }
+        this._unbindWorkspaceKeys();
+        this._boundKeys.clear();
+        const used = desktopBindings();
         for (const key of KEY_IDS) {
-            const name = "mintywm-" + key;
-            try { Main.keybindingManager.removeHotKey(name); } catch (e) {}
-            const binding = CONFIG[key];
-            const fn = fns[key];
-            if (!binding || !fn) continue;   // cleared, or not an action: leave it unbound
-            try {
-                if (Main.keybindingManager.addHotKey(name, binding, fn) === false) {
-                    global.logWarning("MintyWM: could not bind " + binding + " (" + key + "); is it used by something else?");
-                }
-            } catch (e) {
-                global.logError(e);
+            const wanted = String(CONFIG[key] || "").split("::").filter(Boolean);
+            const available = wanted.filter((binding) => {
+                const identity = bindingIdentity(binding);
+                if (!identity || used.has(identity)) return false;
+                used.add(identity);
+                return true;
+            });
+            if (!available.length) {
+                if (wanted.length) global.logWarning("MintyWM: shortcut in use (" + key + ").");
+                continue;
             }
+            const binding = available.join("::");
+            try {
+                if (Main.keybindingManager.addHotKey("mintywm-" + key, binding, fns[key]) === false) {
+                    global.logWarning("MintyWM: could not bind " + binding + " (" + key + "); check for shortcut conflicts.");
+                } else {
+                    this._boundKeys.set(key, binding);
+                }
+            } catch (e) { global.logError(e); }
         }
-        this._bindWorkspaceKeys();
     }
 
     _unbindWorkspaceKeys() {
         for (let n = 1; n <= 9; n++) {
             try { Main.keybindingManager.removeHotKey("mintywm-ws-" + n); } catch (e) {}
             try { Main.keybindingManager.removeHotKey("mintywm-wsmove-" + n); } catch (e) {}
-        }
-    }
-
-    // Super+1..9 switches, Super+Shift+1..9 sends the focused window there
-    // without following it. Only while the switch is on. Grouped window list
-    // owns both by default.
-    _bindWorkspaceKeys() {
-        this._unbindWorkspaceKeys();
-        if (!CONFIG.superNumWorkspaces) {
-            this._wsKeyWarned = false;
-            return;
-        }
-        let refused = 0;
-        const bind = (id, accel, fn) => {
-            try {
-                if (Main.keybindingManager.addHotKey(id, accel, fn) === false) refused++;
-            } catch (e) {
-                refused++;
-                global.logError(e);
-            }
-        };
-        for (let n = 1; n <= 9; n++) {
-            const number = n;
-            bind("mintywm-ws-" + number, "<Super>" + number, () => this._goWorkspace(number));
-            bind("mintywm-wsmove-" + number, "<Super><Shift>" + number, () => this._moveToWorkspace(number));
-        }
-        if (!refused) {
-            this._wsKeyWarned = false;
-            return;
-        }
-        global.logWarning("MintyWM: could not bind Super+1-9 or Super+Shift+1-9 (" + refused + " refused). Grouped window list may still own them.");
-        if (this._wsKeyWarned) return;
-        this._wsKeyWarned = true;
-        this._say("Super+1-9 are still used by Grouped window list. Turn off its Super+number shortcut, then restart Cinnamon (Alt+F2, r).");
-    }
-
-    // Switch to workspace n as Cinnamon numbers them. Do not create one.
-    _goWorkspace(n) {
-        const ws = this._workspaceByNumber(n);
-        if (!ws) return;
-        try { ws.activate(global.get_current_time()); } catch (e) { global.logError(e); }
-    }
-
-    // Send the focused window to workspace n and stay here. Do not create one.
-    // Cinnamon follows a focused window onto its new workspace, so focus a
-    // window that is still here and come straight back.
-    _moveToWorkspace(n) {
-        const win = global.display.focus_window;
-        if (!win) return;
-        const ws = this._workspaceByNumber(n);
-        if (!ws) return;
-        let here = null;
-        try { here = global.workspace_manager.get_active_workspace(); } catch (e) { return; }
-        if (here && ws === here) return;
-        try {
-            if (typeof win.is_on_all_workspaces === "function" && win.is_on_all_workspaces()) {
-                this._say("This window is on every workspace");
-                return;
-            }
-            const next = this._windowLeftBehind(here, win);
-            if (typeof win.change_workspace === "function") win.change_workspace(ws);
-            if (here) here.activate(global.get_current_time());
-            if (next) {
-                try { next.activate(global.get_current_time()); } catch (e) {}
-            }
-            // Size it on the workspace it now lives on, while that workspace
-            // is still hidden. Otherwise it snaps into its tile when you arrive.
-            this._layoutWorkspace(ws, true);
-            this._retile();
-        } catch (e) {
-            global.logError(e);
-        }
-    }
-
-    // The window to focus after the current one has been sent away.
-    _windowLeftBehind(workspace, gone) {
-        if (!workspace) return null;
-        for (let i = this._order.length - 1; i >= 0; i--) {
-            const other = this._order[i];
-            if (other === gone) continue;
-            try {
-                if (other.minimized || !other.located_on_workspace(workspace)) continue;
-                return other;
-            } catch (e) {}
-        }
-        return null;
-    }
-
-    _workspaceByNumber(n) {
-        let count = 0;
-        try { count = global.workspace_manager.get_n_workspaces(); } catch (e) { return null; }
-        if (n < 1 || n > count) {
-            this._say("No workspace " + n + (count ? ". You have " + count + "." : "."));
-            return null;
-        }
-        try {
-            const ws = global.workspace_manager.get_workspace_by_index(n - 1);
-            if (!ws) this._say("No workspace " + n + ".");
-            return ws || null;
-        } catch (e) {
-            global.logError(e);
-            return null;
         }
     }
 
@@ -718,19 +498,7 @@ class MintyWM {
 
     toggleTiling() {
         this._tilingOn = !this._tilingOn;
-        if (!this._tilingOn) {
-            this._say("Tiling paused everywhere");
-        } else {
-            const n = this._workspaceNumber();
-            if (this._noTile.has(n)) {
-                const key = keyLabel(CONFIG.keyToggleWorkspace);
-                this._say("Tiling on, but not on workspace " + n + ": it is on the excluded list." +
-                    (key ? " Press " + key + " to tile it." : ""));
-            } else {
-                this._say("Tiling on");
-            }
-        }
-        this._retile();   // when tiling is off this just clears the markers
+        this._retile();
     }
 
     // ----- per-workspace switch --------------------------------------------
@@ -787,10 +555,6 @@ class MintyWM {
             const next = ML.shiftKeyMap(this._trees, index + 1, count);
             if (next) { this._trees = next; this._saveTreesNow(); changed = true; }
         }
-        if (Object.keys(this._modes).length) {
-            const next = ML.shiftKeyMap(this._modes, index + 1, count);
-            if (next) { this._modes = next; changed = true; }
-        }
         if (changed) this._settle();
     }
 
@@ -802,36 +566,13 @@ class MintyWM {
             // paused everywhere: this key means "I want tiling here"
             this._tilingOn = true;
             set.delete(n);
-            this._say("Tiling on (workspace " + n + ")");
         } else if (set.has(n)) {
             set.delete(n);
-            this._say("Tiling on for workspace " + n);
         } else {
             set.add(n);
-            this._say("Tiling off on workspace " + n);
         }
         this._saveNoTile(set);
         this._retile();
-    }
-
-    retile() {
-        this._tilingOn = true;   // also switches tiling back on if it was off
-        const n = this._workspaceNumber();
-        if (this._noTile.has(n)) {   // ...and on for this workspace
-            const set = new Set(this._noTile);
-            set.delete(n);
-            this._saveNoTile(set);
-        }
-        this._minSize.clear();   // measure every window's smallest size again
-        this._retile();
-        // Re-send every window's size, even ones already in place: this is what un-sticks
-        // a window whose picture is drawn somewhere else (see _pictureOff).
-        // Terminals snap to a character cell, so a 1px nudge can grow them off the screen.
-        for (const win of this._visibleHere()) {
-            if (!this._isTerminal(win)) this._nudge(win);
-        }
-        this._stuckCheck(1);
-        this._say("Re-tiled");
     }
 
     toggleFloat() {
@@ -843,11 +584,9 @@ class MintyWM {
         if (this._floating.has(win)) {
             this._floating.delete(win);
             this._bump(win);           // rejoins the layout as the newest window
-            this._say("Tiled");
         } else {
             this._floating.add(win);
             this._restoreFloat(win);   // give it back a sensible size and place
-            this._say("Floating");
         }
         this._retile();
     }
@@ -856,6 +595,7 @@ class MintyWM {
     // If that was (nearly) full screen, or unknown, use a centred window instead.
     _restoreFloat(win) {
         try {
+            if (win.is_fullscreen() || win.get_maximized()) return;
             const workspace = global.workspace_manager.get_active_workspace();
             const area = this._workArea(workspace, win.get_monitor(), win);
             const saved = this._saved.get(win);
@@ -890,20 +630,6 @@ class MintyWM {
         return id;
     }
 
-    _keyFor(win) {
-        const ws = global.workspace_manager.get_active_workspace();
-        return (ws.index() + 1) + ":" + win.get_monitor();
-    }
-
-    _placedIds(win) {
-        if (!win || !ML || !this._known.has(win) || this._floating.has(win)) return null;
-        const info = this._cells.get(win);
-        const key = info ? info.key : this._keyFor(win);
-        const tree = this._trees[key];
-        if (!tree) return null;
-        return { key, tree, id: this._wid(win), ids: ML.inOrder(tree), area: info ? info.area : null };
-    }
-
     _saveTreesSoon() {
         if (this._treeSaveId) this._cancel(this._treeSaveId);
         this._treeSaveId = this._later(500, () => this._saveTreesNow());
@@ -935,42 +661,6 @@ class MintyWM {
         });
     }
 
-    _step() {
-        return Math.max(1, Math.min(25, Number(CONFIG.resizeStep) || 5)) / 100;
-    }
-
-    // Super+= / Super+- : one axis, whichever split actually controls it.
-    resizeAxis(axis, dir) {
-        const win = global.display.focus_window;
-        const placed = this._placedIds(win);
-        if (!placed || placed.ids.length < 2) return;
-        const next = ML.resizeAlong(placed.tree, placed.id, axis, dir * this._step());
-        if (!next || (placed.area && !this._treeFits(next, placed.area))) return;
-        this._trees[placed.key] = next;
-        this._saveTreesSoon();
-        this._retile();
-    }
-
-    resetSizes() {
-        const prefix = this._workspaceNumber() + ":";
-        let any = false;
-        for (const key of Object.keys(this._trees)) {
-            if (!key.startsWith(prefix)) continue;
-            this._trees[key] = ML.evenSplits(this._trees[key]);
-            any = true;
-        }
-        if (any) this._saveTreesNow();
-        this._retile();
-        this._say("Window sizes reset on workspace " + this._workspaceNumber());
-    }
-
-    resetAllSizes() {
-        for (const key of Object.keys(this._trees)) this._trees[key] = ML.evenSplits(this._trees[key]);
-        this._saveTreesNow();
-        this._retile();
-        this._say("Window sizes reset on every workspace");
-    }
-
     _onGrabEnd(args) {
         let win = null;
         for (const a of args) {
@@ -984,7 +674,7 @@ class MintyWM {
     // A drag that changes both axes keeps both, when each edge is a real divider.
     _learnResize(win) {
         const p = this._cells.get(win);
-        if (!p || !p.chain || !p.chain.length || this._floating.has(win) || !this._trees[p.key]) return;
+        if (!p || !p.chain || !p.chain.length || this._floating.has(win) || !this._trees[p.key] || win.get_maximized() || win.is_fullscreen()) return;
         let f;
         try { f = win.get_frame_rect(); } catch (e) { return; }
         const c = p.rect;
@@ -1014,25 +704,14 @@ class MintyWM {
         this._saveTreesSoon();
     }
 
-    // ----- directional focus, modes, cheat sheet ---------------------------
+    // ----- directional focus and status ---------------------------
 
     _focusCandidates(win) {
         const workspace = global.workspace_manager.get_active_workspace();
-        const mon = win.get_monitor();
         const list = [];
-        const seen = new Set();
-        for (const [other, info] of this._cells) {
-            if (other === win || !this._navigable(other, workspace)) continue;
-            try { if (other.get_monitor() !== mon) continue; } catch (e) { continue; }
-            if (!info.rect) continue;
-            list.push({ id: other, rect: info.rect });
-            seen.add(other);
-        }
         for (const other of this._order) {
-            if (seen.has(other) || other === win || !this._floating.has(other)) continue;
-            if (!this._navigable(other, workspace)) continue;
+            if (other === win || !this._navigable(other, workspace)) continue;
             try {
-                if (other.get_monitor() !== mon) continue;
                 const f = other.get_frame_rect();
                 list.push({ id: other, rect: { x: f.x, y: f.y, width: f.width, height: f.height } });
             } catch (e) {}
@@ -1050,111 +729,16 @@ class MintyWM {
         try { target.activate(global.get_current_time()); } catch (e) { global.logError(e); }
     }
 
-    swapDir(dir) {
-        const win = global.display.focus_window;
-        const placed = this._placedIds(win);
-        if (!placed || !ML) return;
-        let from;
-        try { from = win.get_frame_rect(); } catch (e) { return; }
-        const target = ML.focusDirection(from, this._focusCandidates(win), dir);
-        if (!target || target === win || this._floating.has(target)) return;
-        const other = this._wid(target);
-        if (placed.ids.indexOf(other) < 0) return;
-        this._trees[placed.key] = ML.swapLeaves(placed.tree, placed.id, other);
-        this._saveTreesSoon();
-        this._retile();
-    }
-
-    toggleSplit() {
-        const placed = this._placedIds(global.display.focus_window);
-        if (!placed) return;
-        this._trees[placed.key] = ML.toggleSplit(placed.tree, placed.id);
-        this._saveTreesSoon();
-        this._retile();
-    }
-
-    togglePseudo() {
-        const placed = this._placedIds(global.display.focus_window);
-        if (!placed) return;
-        this._trees[placed.key] = ML.togglePseudo(placed.tree, placed.id);
-        this._saveTreesSoon();
-        this._retile();
-        this._say("Pseudotile");
-    }
-
-    toggleMode(mode) {
-        const win = global.display.focus_window;
-        if (!win) return;
-        const key = this._keyFor(win);
-        if (this._modes[key] === mode) delete this._modes[key];
-        else this._modes[key] = mode;
-        const now = this._modes[key];
-        this._say(now === "monocle" ? "Monocle" : now === "max" ? "Filled the work area" : "Tiled");
-        this._retile();
-    }
-
-    toggleFullscreen() {
-        const win = global.display.focus_window;
-        if (!win) return;
-        try {
-            if (win.is_fullscreen()) {
-                if (typeof win.unmake_fullscreen === "function") win.unmake_fullscreen();
-                else win.fullscreen = false;
-            } else if (typeof win.make_fullscreen === "function") {
-                win.make_fullscreen();
-            } else {
-                win.fullscreen = true;
-            }
-        } catch (e) {
-            global.logError(e);
-        }
-    }
-
-    popWindow() {
-        const win = global.display.focus_window;
-        if (!win || !this._known.has(win)) return;
-        this._userTouched.add(win);
-        this._ruled.delete(win);
-        this._parked = this._parked.filter((w) => w !== win);
-        if (this._floating.has(win)) {
-            this._floating.delete(win);
-            this._bump(win);
-            this._say("Tiled");
-        } else {
-            this._floating.add(win);
-            this._restoreFloat(win);
-            this._setAbove(win, true);
-            this._say("Popped out");
-        }
-        this._retile();
-    }
-
-    closeWindow() {
-        const win = global.display.focus_window;
-        if (!win) return;
-        try { win.delete(global.get_current_time()); } catch (e) { global.logError(e); }
-    }
-
     _keyRows() {
-        const rows = [];
-        const labels = ML ? ML.KEY_LABELS : [];
-        for (const pair of labels) {
-            const accel = keyLabel(CONFIG[pair[0]]);
-            if (!accel) continue;
-            rows.push({ keys: accel, action: pair[1] });
-            if (pair[0] === "keyToggleWorkspace" && CONFIG.superNumWorkspaces) {
-                rows.push({ keys: "Super+1-9", action: "Switch to that workspace" });
-                rows.push({ keys: "Super+Shift+1-9", action: "Send the focused window there" });
-            }
-        }
-        return rows;
+        return (ML ? ML.KEY_LABELS : []).map(([id, action]) => {
+            const configured = CONFIG[id];
+            const active = this._boundKeys.get(id);
+            return { keys: active ? keyLabel(active) : configured ? keyLabel(configured) : "Unassigned",
+                action: action, active: !!active, partial: !!active && active !== configured };
+        });
     }
 
     _hideCheat() {
-        if (this._cheatEsc) {
-            try { Main.keybindingManager.removeHotKey("mintywm-cheat-esc"); } catch (e) {}
-            this._cheatEsc = false;
-        }
         if (this._cheatModal && this._cheat) {
             try { Main.popModal(this._cheat); } catch (e) {}
             this._cheatModal = false;
@@ -1165,128 +749,85 @@ class MintyWM {
         }
         if (this._cheat) {
             try { this._cheat.destroy(); } catch (e) {}
-            this._cheat = null;
         }
-    }
-
-    _cheatSections() {
-        const groups = [
-            ["Tiling", ["keyToggleTiling", "keyToggleWorkspace"]],
-            ["Window", ["keyToggleFloat", "keyAlwaysFloat", "keyPop", "keyFullscreen", "keyMaximize", "keyMonocle", "keyToggleSplit", "keyPseudo", "keyClose"]],
-            ["Focus", ["keyFocusLeft", "keyFocusRight", "keyFocusUp", "keyFocusDown", "keySwapLeft", "keySwapRight", "keySwapUp", "keySwapDown"]],
-            ["Size", ["keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyResetSizes", "keyRetile", "keyCheatSheet"]],
-        ];
-        const byId = {};
-        if (ML) for (const pair of ML.KEY_LABELS) byId[pair[0]] = pair[1];
-        const sections = [];
-        for (const group of groups) {
-            const rows = [];
-            for (const id of group[1]) {
-                const accel = keyLabel(CONFIG[id]);
-                if (!accel || !byId[id]) continue;
-                rows.push({ keys: accel, action: byId[id] });
-                if (id === "keyToggleWorkspace" && CONFIG.superNumWorkspaces) {
-                    rows.push({ keys: "Super+1-9", action: "Switch to that workspace" });
-                    rows.push({ keys: "Super+Shift+1-9", action: "Send the focused window there" });
-                }
-            }
-            if (rows.length) sections.push({ title: group[0], rows: rows });
-        }
-        return sections;
-    }
-
-    _cheatColumn(sections) {
-        const col = new St.BoxLayout({ vertical: true });
-        for (const section of sections) {
-            const head = new St.Label({ text: section.title });
-            head.set_style("font-size: 11px; font-weight: bold; color: rgb(0,255,204); padding-top: 14px; padding-bottom: 6px;");
-            col.add_child(head);
-            for (const row of section.rows) {
-                const line = new St.BoxLayout({ vertical: false });
-                const keys = new St.Label({ text: row.keys });
-                keys.set_style("font-family: monospace; font-size: 13px; min-width: 230px; padding: 2px 16px 2px 0;");
-                const action = new St.Label({ text: row.action });
-                action.set_style("font-size: 13px; color: rgb(186,196,204); padding: 2px 0;");
-                line.add_child(keys);
-                line.add_child(action);
-                col.add_child(line);
-            }
-        }
-        return col;
+        this._cheat = null;
+        this._cheatStatus = null;
+        this._cheatKeys = null;
+        this._cheatFocus = null;
     }
 
     _toggleCheat() {
         if (this._cheat) { this._hideCheat(); return; }
         try {
             const index = global.display.get_current_monitor();
-            const monitor = (Main.layoutManager.monitors && Main.layoutManager.monitors[index]) ||
-                Main.layoutManager.primaryMonitor || Main.layoutManager.monitors[0];
+            const monitor = Main.layoutManager.monitors[index] || Main.layoutManager.primaryMonitor;
             if (!monitor) return;
+            this._cheatFocus = global.display.focus_window;
             const layer = new St.Widget({ reactive: true, can_focus: true, track_hover: true });
+            this._cheat = layer;
             layer.set_position(monitor.x, monitor.y);
             layer.set_size(monitor.width, monitor.height);
-            layer.set_style("background-color: rgba(0,0,0,0.55);");
+            layer.set_style("background-color: rgba(0,0,0,0.45);");
             const close = () => { this._hideCheat(); return Clutter.EVENT_STOP; };
             layer.connect("button-press-event", close);
-            layer.connect("key-press-event", (actor, event) => {
-                try {
-                    if (event.get_key_symbol() === Clutter.KEY_Escape) return close();
-                } catch (e) {}
-                return Clutter.EVENT_PROPAGATE;
-            });
             const box = new St.BoxLayout({ vertical: true, reactive: true });
-            box.set_style("background-color: rgba(16,20,24,0.98); color: rgb(236,240,241); " +
-                "padding: 8px 28px 22px; border-radius: 14px; border: 2px solid rgb(0,255,204);");
-            const keep = () => Clutter.EVENT_STOP;
-            box.connect("button-press-event", keep);
-            box.connect("button-release-event", keep);
+            box.set_style_class_name("popup-menu-content");
+            box.set_style("padding: 20px 28px; spacing: 12px; border-radius: 12px; background-color: rgba(25,28,31,0.98); color: #eeeeee;");
+            box.connect("button-press-event", () => Clutter.EVENT_STOP);
             const title = new St.Label({ text: "MintyWM" });
-            title.set_style("font-weight: bold; font-size: 18px; padding-top: 12px;");
+            title.set_style("font-weight: bold; font-size: 18px;");
             box.add_child(title);
-            const hint = new St.Label({ text: "These are your keys. Escape, or a click outside, closes this." });
-            hint.set_style("font-size: 12px; color: rgb(170,180,190); padding-bottom: 4px;");
-            box.add_child(hint);
-            const columns = new St.BoxLayout({ vertical: false });
-            const sections = this._cheatSections();
-            const mid = Math.ceil(sections.length / 2);
-            columns.add_child(this._cheatColumn(sections.slice(0, mid)));
-            const gap = new St.Widget();
-            gap.set_style("min-width: 36px;");
-            columns.add_child(gap);
-            columns.add_child(this._cheatColumn(sections.slice(mid)));
-            box.add_child(columns);
+            this._cheatStatus = new St.Label();
+            box.add_child(this._cheatStatus);
+            const heading = new St.Label({ text: "Keyboard shortcuts" });
+            heading.set_style("font-weight: bold;");
+            box.add_child(heading);
+            this._cheatKeys = new St.BoxLayout({ vertical: true });
+            box.add_child(this._cheatKeys);
+            box.add_child(new St.Label({ text: "Esc or click outside to close" }));
             layer.add_child(box);
             Main.uiGroup.add_child(layer);
+            this._refreshStatus();
+            this._refreshCheatKeys();
             this._later(30, () => {
-                try {
-                    const w = box.get_width();
-                    const h = box.get_height();
-                    box.set_position(Math.round((monitor.width - w) / 2), Math.round((monitor.height - h) / 2));
-                } catch (e) {}
+                if (this._cheat !== layer) return;
+                box.set_position(Math.max(0, Math.round((monitor.width - box.width) / 2)),
+                    Math.max(0, Math.round((monitor.height - box.height) / 2)));
             });
-            this._cheat = layer;
-            try {
-                if (Main.pushModal(layer)) {
-                    this._cheatModal = true;
-                    try { layer.grab_key_focus(); } catch (e) {}
-                }
-            } catch (e) {}
-            try {
-                if (Main.keybindingManager.addHotKey("mintywm-cheat-esc", "Escape", () => this._hideCheat()) !== false) {
-                    this._cheatEsc = true;
-                }
-            } catch (e) {}
+            if (!Main.pushModal(layer)) { this._hideCheat(); return; }
+            this._cheatModal = true;
+            layer.grab_key_focus();
             this._cheatKey = global.stage.connect("captured-event", (actor, event) => {
-                try {
-                    if (event.type() === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
-                        return close();
-                    }
-                } catch (e) {}
+                if (event.type() === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) return close();
                 return Clutter.EVENT_PROPAGATE;
             });
         } catch (e) {
             global.logError(e);
             this._hideCheat();
+        }
+    }
+
+    _refreshStatus() {
+        if (!this._cheatStatus) return;
+        const s = this._state();
+        const mode = !s.globalOn ? "Paused everywhere" : s.on ? "Tiling active" : "Tiling off on this workspace";
+        this._cheatStatus.set_text(mode + "  |  Workspace " + s.workspace + "\n" +
+            s.tiled + " tiled  ·  " + s.floating + " floating" + (s.overflow ? " (" + s.overflow + " did not fit)" : "") + "\n" +
+            "Focused window: " + s.focused + (s.alwaysFloating ? " (app rule: always float)" : ""));
+    }
+
+    _refreshCheatKeys() {
+        if (!this._cheatKeys) return;
+        this._cheatKeys.destroy_all_children();
+        for (const row of this._keyRows()) {
+            const line = new St.BoxLayout({ vertical: false });
+            const key = new St.Label({ text: row.keys + (row.active ? (row.partial ? " (partial)" : "") : " (not active)") });
+            key.set_style("font-family: monospace; min-width: 225px; padding: 3px 12px 3px 0;");
+            const detail = new St.Label({ text: row.action });
+            detail.set_style("padding: 3px 0;");
+            line.add_child(key);
+            line.add_child(detail);
+            this._cheatKeys.add_child(line);
         }
     }
 
@@ -1340,7 +881,7 @@ class MintyWM {
         const d = floatRuleDecision(CONFIG.floatRules, id.cls, id.inst, id.title);
         if (d === null) return;   // not known yet; try again on the next pass
         this._decided.add(win);
-        if (d && !this._floating.has(win)) {
+        if (d) {
             this._floating.add(win);
             this._ruled.add(win);
             this._parked = this._parked.filter((w) => w !== win);
@@ -1373,7 +914,6 @@ class MintyWM {
         const id = this._winIdentity(win);
         const name = id && (id.cls || id.inst);
         if (!name) {
-            this._say("This window has no class to match");
             return;
         }
         const rules = (CONFIG.floatRules || []).map((r) => Object.assign({}, r));
@@ -1381,20 +921,17 @@ class MintyWM {
         const hits = rules.filter((r) => r.enabled !== false &&
             (globMatch(r.wmclass, id.cls) || globMatch(r.wmclass, id.inst)) &&
             (!String(r.title || "").trim() || title.includes(String(r.title).trim().toLowerCase())));
-        let msg;
         if (hits.length) {
             for (const r of hits) r.enabled = false;
-            msg = "No longer always floating: " + hits.map((r) => r.wmclass).join(", ");
         } else {
             const off = rules.find((r) => r.enabled === false && !String(r.title || "").trim() &&
                 String(r.wmclass).toLowerCase() === name.toLowerCase());
             if (off) off.enabled = true;
             else rules.push({ enabled: true, wmclass: name, title: "" });
-            msg = "Always floating: " + name;
         }
         this._saveRules(rules);
         this._userTouched.delete(win);   // let the list decide for this window again
-        this._say(msg);
+
         this._reapplyRules();
     }
 
@@ -1454,6 +991,8 @@ class MintyWM {
         add("unmanaged", () => this._forget(win));
         add("workspace-changed", () => { this._bump(win); this._settle(); });
         add("notify::fullscreen", () => this._settle());
+        add("notify::maximized-horizontally", () => this._settle());
+        add("notify::maximized-vertically", () => this._settle());
         add("notify::appears-focused", () => this._onFocus());   // a second, per-window focus signal
         // The border is a child of the window, so it moves with it for free: a move only
         // matters while we are checking that the window went where we put it.
@@ -1481,16 +1020,15 @@ class MintyWM {
         this._minSize.delete(win);
         this._overflow.delete(win);
         this._parked = this._parked.filter((w) => w !== win);
-        this._parkTold.delete(win);
         this._parkSpot.delete(win);
         this._cells.delete(win);
         this._reinsert.delete(win);
         this._wids.delete(win);
-        this._hidden.delete(win);
         this._reveal(win);
         this._winConns.delete(win);  // window is being destroyed; nothing to disconnect
         this._dropBorder(win);
         if (this._lastFocus === win) this._lastFocus = null;
+        if (this._cheatFocus === win) this._cheatFocus = null;
         this._settle();
     }
 
@@ -1524,6 +1062,7 @@ class MintyWM {
             if (win.is_skip_taskbar()) return "not in the taskbar";
             if (win.is_on_all_workspaces()) return "on every workspace";
             if (win.is_fullscreen()) return "fullscreen";
+            if (win.get_maximized()) return "maximised";
             if (win.get_transient_for()) return "dialog of another window";
             if (!win.allows_move() || win.resizeable === false) return "cannot be moved or resized";
             if (this._floating.has(win)) return this._ruled.has(win) ? "floating (floating apps list)" : "floating";
@@ -1566,9 +1105,11 @@ class MintyWM {
         const ws = global.workspace_manager.get_active_workspace();
         let tiled = 0, floating = 0, overflow = 0;
         for (const win of this._order) {
-            if (this._parked.indexOf(win) >= 0) overflow++;
-            else if (this._floating.has(win)) { if (this._navigable(win, ws)) floating++; }
-            else if (this._eligible(win, ws)) tiled++;
+            if (!this._navigable(win, ws)) continue;
+            if (this._floating.has(win)) {
+                floating++;
+                if (this._parked.includes(win)) overflow++;
+            } else if (this._cells.has(win) && this._eligible(win, ws)) tiled++;
         }
         return { tiled, floating, overflow };
     }
@@ -1577,34 +1118,29 @@ class MintyWM {
         const ws = global.workspace_manager.get_active_workspace();
         const n = ws.index() + 1;
         const c = this._counts();
+        const win = this._cheatFocus || global.display.focus_window;
+        let focused = "No window";
+        let alwaysFloating = false;
+        if (win && this._navigable(win, ws)) {
+            const id = this._winIdentity(win);
+            alwaysFloating = !!(id && floatRuleDecision(CONFIG.floatRules, id.cls, id.inst, id.title));
+            if (this._floating.has(win)) focused = "Floating";
+            else if (this._cells.has(win) && this._eligible(win, ws)) focused = "Tiled";
+            else focused = this._skipReason(win, ws) || "Not tiled";
+        }
         return {
-            on: this._tilingHere(ws),
-            globalOn: this._tilingOn,
-            workspace: n,
-            excluded: this._noTile.has(n),
-            tiled: c.tiled,
-            floating: c.floating,
-            overflow: c.overflow,
-            mode: this._modeHere(),
+            on: this._tilingHere(ws), globalOn: this._tilingOn, workspace: n,
+            excluded: this._noTile.has(n), tiled: c.tiled, floating: c.floating,
+            overflow: c.overflow, focused: focused, alwaysFloating: alwaysFloating,
         };
     }
 
-    _modeHere() {
-        try {
-            const ws = global.workspace_manager.get_active_workspace();
-            const mon = global.display.get_current_monitor();
-            return this._modes[(ws.index() + 1) + ":" + mon] || "tile";
-        } catch (e) {
-            return "tile";
-        }
-    }
-
-    // Fullscreen windows stay in the tree so leaving fullscreen does not
+    // Fullscreen/maximised windows stay in the tree so restoring does not
     // throw them to the back, but they are not moved while fullscreen.
     _inTree(win, workspace) {
         try {
             if (this._floating.has(win)) return false;
-            if (win.is_fullscreen() && !win.minimized &&
+            if ((win.is_fullscreen() || win.get_maximized()) && !win.minimized &&
                 win.window_type === Meta.WindowType.NORMAL &&
                 !win.get_transient_for() &&
                 (win.is_on_all_workspaces() || win.located_on_workspace(workspace))) return true;
@@ -1622,15 +1158,6 @@ class MintyWM {
             c.indexOf("xterm") >= 0 || c.indexOf("blackbox") >= 0 || c === "kgx" || c.indexOf("foot") >= 0;
     }
 
-    _hideActor(win) {
-        try {
-            const actor = win.get_compositor_private();
-            if (!actor) return;
-            actor.hide();
-            this._hidden.add(win);
-        } catch (e) {}
-    }
-
     // How long a brand new window may stay invisible while it is moved into its tile.
     // Past this it is shown anyway, so a stubborn app cannot leave a blank screen.
 
@@ -1646,7 +1173,7 @@ class MintyWM {
             if (win.minimized) return false;
             if (win.is_skip_taskbar()) return false;
             if (win.is_on_all_workspaces()) return false;
-            if (win.is_fullscreen()) return false;
+            if (win.is_fullscreen() || win.get_maximized()) return false;
             if (win.get_transient_for()) return false;
             if (typeof win.allows_move === "function" && !win.allows_move()) return false;
             if (win.resizeable === false) return false;
@@ -1682,7 +1209,6 @@ class MintyWM {
         }
         if (!this._veil.has(win)) return;
         this._veil.delete(win);
-        if (this._hidden.has(win)) return;   // monocle still wants it hidden
         try {
             const actor = win.get_compositor_private();
             if (actor) actor.show();
@@ -1691,15 +1217,6 @@ class MintyWM {
 
     _revealAll() {
         for (const win of [...this._veil]) this._reveal(win);
-    }
-
-    _rehideVeiled() {
-        for (const win of this._veil) {
-            try {
-                const actor = win.get_compositor_private();
-                if (actor) actor.hide();
-            } catch (e) {}
-        }
     }
 
     // Show a concealed window once its frame is where we just put it.
@@ -1713,16 +1230,6 @@ class MintyWM {
         } catch (e) {
             this._reveal(win);
         }
-    }
-
-    _unhideAll() {
-        for (const win of [...this._hidden]) {
-            try {
-                const actor = win.get_compositor_private();
-                if (actor) actor.show();
-            } catch (e) {}
-        }
-        this._hidden.clear();
     }
 
     _reconcileTree(key, wins, area) {
@@ -1741,7 +1248,6 @@ class MintyWM {
             const assigned = saved ? ML.assignLeaves(saved, ids) : null;
             if (assigned) tree = assigned;
         }
-        const fresh = !tree;
         const focus = global.display.focus_window;
         const focusId = focus && wins.indexOf(focus) >= 0 ? this._wid(focus) : null;
         tree = ML.reconcile(tree, ids, {
@@ -1751,11 +1257,6 @@ class MintyWM {
             focusId: focusId,
             reinsert: reinsert,
         });
-        if (fresh) {
-            const ratios = CONFIG.splitRatios && CONFIG.splitRatios[key];
-            const hasTree = CONFIG.layoutTrees && CONFIG.layoutTrees[key];
-            if (!hasTree && Array.isArray(ratios) && ratios.length) tree = ML.applyRatios(tree, ratios);
-        }
         this._trees[key] = tree;
         return tree;
     }
@@ -1765,11 +1266,9 @@ class MintyWM {
             global.logWarning("MintyWM: layout engine failed to load");
             return;
         }
-        this._targets.clear();   // checks still pending from an earlier pass are out of date
+        this._targets.clear();
         this._overflow.clear();
         this._cells.clear();
-        this._unhideAll();
-        this._rehideVeiled();   // monocle unhide must not flash a window still waiting for its tile
         for (const win of this._order) this._applyRule(win);
         for (const win of [...this._veil]) {
             if (!this._mightTile(win)) this._reveal(win);
@@ -1779,38 +1278,29 @@ class MintyWM {
         if (!this._tilingHere(workspace)) {
             this._revealAll();
             this._refreshBorders();
-            this._stuckCheck(0);
-            this._changed();
-            this._debugLog();
+            this._refreshStatus();
             return;
         }
-        const laid = this._layoutWorkspace(workspace, false);
+        const grew = this._layoutWorkspace(workspace);
         this._syncAbove();
-        if (laid.told.length === 1) this._say("This window did not fit, so it is floating. Super+T tiles it again.");
-        else if (laid.told.length > 1) this._say(laid.told.length + " windows did not fit, so they are floating. Super+T tiles one again.");
         this._refreshBorders();
         this._afterPlace(0);
-        if (laid.grew && this._relayout < 2) {
-            // The window's real minimum is known now. Lay out once more in this
-            // same turn so the notice and the float are not a beat behind.
+        if (grew && this._relayout < 2) {
             this._relayout++;
             try { this._retile(); } finally { this._relayout--; }
         }
         this._stuckCheck(0);
-        this._changed();
-        this._debugLog();
+        this._refreshStatus();
     }
 
-    // Tile one workspace. quiet: it is not on screen, so only move the windows.
-    // Do not hide actors. The next visible layout would show them again.
-    _layoutWorkspace(workspace, quiet) {
-        const told = [];
+    // Tile each monitor on the active workspace.
+    _layoutWorkspace(workspace) {
         let grew = false;
-        if (!workspace || !this._tilingHere(workspace) || !ML) return { grew: grew, told: told };
+        if (!workspace || !this._tilingHere(workspace) || !ML) return grew;
         const byMonitor = new Map();
         for (const win of this._order) {
             if (!this._inTree(win, workspace)) continue;
-            let mon = 0;
+            let mon;
             try { mon = win.get_monitor(); } catch (e) { continue; }
             if (!byMonitor.has(mon)) byMonitor.set(mon, []);
             byMonitor.get(mon).push(win);
@@ -1820,57 +1310,31 @@ class MintyWM {
             try { area = this._workArea(workspace, mon, wins[0]); } catch (e) { continue; }
             const key = (workspace.index() + 1) + ":" + mon;
             const members = wins.filter((w) => {
-                try { return !w.is_fullscreen(); } catch (e) { return true; }
+                try { return !w.is_fullscreen() && !w.get_maximized(); } catch (e) { return false; }
             });
-            const mode = this._modes[key];
-            if ((mode === "monocle" || mode === "max") && members.length) {
-                this._reconcileTree(key, wins, area);
-                const focus = global.display.focus_window;
-                const main = members.indexOf(focus) >= 0 ? focus : members[0];
-                const rect = mode === "max"
-                    ? { x: area.x, y: area.y, width: area.width, height: area.height }
-                    : ML.soleRect(area, CONFIG.innerGap, CONFIG.outerGap);
-                this._cells.set(main, { key: key, area: area, rect: rect, chain: [], id: this._wid(main) });
-                if (this._place(main, rect, area)) grew = true;
-                if (!quiet) {
-                    this._releaseVeilIfPlaced(main);
-                    for (const w of members) if (w !== main) this._hideActor(w);
-                }
-                continue;
-            }
             const tree = this._reconcileTree(key, wins, area);
-            const priority = this._tilePriority(members);
-            const mins = this._minsFor(members);
             let geometry = tree;
             for (const w of wins) {
-                try {
-                    if (w.is_fullscreen()) geometry = ML.removeId(geometry, this._wid(w));
-                } catch (e) {}
+                if (!members.includes(w)) geometry = ML.removeId(geometry, this._wid(w));
             }
             if (!geometry) continue;
             const solved = ML.solve(geometry, area, CONFIG.innerGap, CONFIG.outerGap,
-                CONFIG.minTileWidth, CONFIG.minTileHeight, mins, priority);
+                CONFIG.minTileWidth, CONFIG.minTileHeight, this._minsFor(members), this._tilePriority(members));
             const byId = new Map(members.map((w) => [this._wid(w), w]));
             for (const cell of solved.cells) {
                 const win = byId.get(cell.id);
                 if (!win) continue;
-                let rect = cell.rect;
-                if (cell.pseudo) rect = ML.pseudoRect(rect, CONFIG.floatSizePercent);
+                const rect = cell.rect;
                 this._cells.set(win, { key: key, area: area, rect: rect, chain: cell.chain || [], id: cell.id });
                 if (this._place(win, rect, area)) grew = true;
-                if (!quiet) this._releaseVeilIfPlaced(win);
+                this._releaseVeilIfPlaced(win);
             }
             for (const id of solved.overflow) {
                 const win = byId.get(id);
-                if (!win) continue;
-                const fresh = this._floatDidNotFit(win, area);
-                if (!quiet && fresh && !this._parkTold.has(win)) {
-                    this._parkTold.add(win);
-                    told.push(win);
-                }
+                if (win) this._floatDidNotFit(win, area);
             }
         }
-        return { grew: grew, told: told };
+        return grew;
     }
 
     // Windows the user asked to tile are kept. Everyone else stays in arrival
@@ -1904,8 +1368,8 @@ class MintyWM {
         if (this._parkSpot.has(win)) return fresh;
         this._parkSpot.add(win);
         try {
+            if (win.get_maximized() || win.is_fullscreen()) return false;
             this._untile(win);
-            if (win.get_maximized()) win.unmaximize(Meta.MaximizeFlags.BOTH);
             if (!this._saved.has(win)) {
                 const f = win.get_frame_rect();
                 this._saved.set(win, { x: f.x, y: f.y, width: f.width, height: f.height });
@@ -1943,8 +1407,8 @@ class MintyWM {
     // a minimum size we did not know about, so the layout should be worked out again.
     _place(win, r, area) {
         try {
+            if (win.get_maximized() || win.is_fullscreen()) return false;
             this._untile(win);
-            if (win.get_maximized()) win.unmaximize(Meta.MaximizeFlags.BOTH);
             const f = win.get_frame_rect();
             if (!this._saved.has(win)) {
                 this._saved.set(win, { x: f.x, y: f.y, width: f.width, height: f.height });
@@ -1966,19 +1430,11 @@ class MintyWM {
             let ty = rect.y;
             if (area && ML) {
                 const now = win.get_frame_rect();
-                const outside = now.x < area.x - 1 || now.y < area.y - 1 ||
-                    now.x + now.width > area.x + area.width + 1 ||
-                    now.y + now.height > area.y + area.height + 1;
                 const clamped = ML.clampOrigin(now, area);
                 if (clamped.x !== now.x || clamped.y !== now.y) {
                     try { win.move_frame(true, clamped.x, clamped.y); } catch (e) {}
                     tx = clamped.x;
                     ty = clamped.y;
-                }
-                if (outside && CONFIG.debug) {
-                    const id = this._winIdentity(win);
-                    global.log("MintyWM: clamped " + ((id && id.cls) || "window") +
-                        " back inside the work area (" + now.width + "x" + now.height + ")");
                 }
             }
             // Set after the request, so the window's own move signal during it is ignored.
@@ -2018,7 +1474,7 @@ class MintyWM {
         const t = this._targets.get(win);
         if (!t || t.busy) return false;
         try {
-            if (!this._tilingForWindow(win) || this._floating.has(win) || !this._known.has(win)) {
+            if (!this._tilingForWindow(win) || this._floating.has(win) || !this._known.has(win) || win.is_fullscreen() || win.get_maximized()) {
                 this._targets.delete(win);
                 this._reveal(win);
                 return false;
@@ -2130,6 +1586,8 @@ class MintyWM {
         this._lastFocus = cur;
         if (prev && prev !== cur) this._refreshBorder(prev);
         if (cur) this._refreshBorder(cur);
+        if (this._cheat && cur && this._known.has(cur)) this._cheatFocus = cur;
+        this._refreshStatus();
     }
 
     _refreshBorders() {
@@ -2211,13 +1669,8 @@ class MintyWM {
     // The windows we know about that are showing on the workspace you are looking at.
     _visibleHere() {
         const ws = global.workspace_manager.get_active_workspace();
-        return this._order.filter((win) => {
-            try {
-                return !win.minimized && (win.is_on_all_workspaces() || win.located_on_workspace(ws));
-            } catch (e) {
-                return false;
-            }
-        });
+        if (!this._tilingHere(ws)) return [];
+        return [...this._cells.keys()].filter((win) => this._eligible(win, ws));
     }
 
     // Make the app redraw: shrink it by a pixel and put it straight back. Each change is
@@ -2280,17 +1733,17 @@ class MintyWM {
         const lines = ["MintyWM: tiling " + (this._tilingOn ? "on" : "paused everywhere") +
             "; workspace " + n + (this._noTile.has(n) ? " is excluded" : "") +
             "; excluded list: [" + formatWorkspaceList(this._noTile) + "]" +
-            "; trees: " + JSON.stringify(Object.keys(this._trees).filter((k) => k.startsWith(n + ":"))) +
-            "; mode: " + this._modeHere()];
+            "; trees: " + JSON.stringify(Object.keys(this._trees).filter((k) => k.startsWith(n + ":")))];
         for (const win of this._order) {
             let line;
             try {
                 const f = win.get_frame_rect();
                 const id = this._winIdentity(win) || { cls: "?", title: "" };
                 let why = this._skipReason(win, ws);
-                if (!why) why = this._parked.indexOf(win) >= 0 ? "floating (did not fit)" : "tiled";
+                if (this._parked.includes(win) && this._navigable(win, ws)) why = "floating (did not fit)";
+                if (!why) why = "tiled";
                 const min = this._minSize.get(win);
-                line = "  " + (id.cls || id.inst || "?") + " \"" + id.title.slice(0, 40) + "\" " +
+                line = "  " + (id.cls || id.inst || "?") + " " +
                     f.width + "x" + f.height + "+" + f.x + "+" + f.y + " monitor " + win.get_monitor() +
                     (min ? " (refuses below " + min.w + "x" + min.h + ")" : "") + ": " + why;
                 const off = this._pictureOff(win);
@@ -2303,25 +1756,7 @@ class MintyWM {
         return lines.join("\n");
     }
 
-    // With the debug setting on, log the dump after each pass (only when it changed).
-    _debugLog() {
-        if (!CONFIG.debug) return;
-        const text = this._dump();
-        if (text === this._lastDump) return;
-        this._lastDump = text;
-        global.log(text);
-    }
-
     // ----- plumbing --------------------------------------------------------
-
-    // Tell the panel applet (if any) that something changed.
-    _changed() {
-        const set = global.mintywmListeners;
-        if (!isListenerSet(set)) return;
-        for (const fn of [...set]) {
-            try { fn(); } catch (e) { global.logError(e); }
-        }
-    }
 
     // Trailing debounce: every event restarts the wait, so a burst of events gives
     // one re-tile after things go quiet. A cap stops a constant stream starving it.
@@ -2364,39 +1799,6 @@ class MintyWM {
             if (!quiet) global.logError(e);
         }
     }
-
-    _dismissNote() {
-        const note = this._note;
-        this._note = null;
-        if (!note) return;
-        try {
-            if (typeof note.destroy === "function") note.destroy();
-        } catch (e) {}
-    }
-
-    // One notice at a time. Cinnamon otherwise queues each one and plays them
-    // slowly, so a burst of keys shows the latest message straight away.
-    _say(msg) {
-        if (!CONFIG.notify || !msg) return;
-        try {
-            if (this._note && typeof this._note.update === "function") {
-                this._note.update("MintyWM", msg);
-                return;
-            }
-        } catch (e) {
-            this._note = null;
-        }
-        this._dismissNote();
-        try {
-            const note = Main.notify("MintyWM", msg);
-            this._note = note || null;
-            if (note && typeof note.connect === "function") {
-                note.connect("destroy", () => {
-                    if (this._note === note) this._note = null;
-                });
-            }
-        } catch (e) {}
-    }
 }
 
 let app = null;
@@ -2414,12 +1816,6 @@ function enable() {
     app = new MintyWM();
     app.enable();
 }
-
-// The "Reset all window sizes" button in the settings calls this.
-function resetSizes() {
-    if (app) app.resetAllSizes();
-}
-CONFIG.resetSizes = resetSizes;
 
 function disable() {
     if (app) {
