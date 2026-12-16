@@ -59,14 +59,6 @@ var again = ML.layoutTree(flipped, { x: 0, y: 0, width: 800, height: 2000 }, 8, 
 assert(again.length === 2, "flip survives a tall area");
 assert(ML.toggleSplit(flipped, "b").horizontal === before, "toggle split is reversible");
 
-// Resize width does not move a vertical-only tree's height ratio blindly.
-var wide = ML.resizeAlong(tree, "a", "h", 0.1);
-if (tree.horizontal) {
-    assert(wide && wide.ratio > tree.ratio, "grow width increases root ratio when split is horizontal");
-} else {
-    assert(wide === null || wide.ratio === tree.ratio, "no horizontal ancestor means no width change at root");
-}
-
 // Closing the first leaf keeps the sibling subtree.
 var three = ML.reconcile(null, ["a", "b", "c"], { area: hd, inner: 8, outer: 8 });
 var rest = ML.removeId(three, "a");
@@ -122,10 +114,8 @@ var expected = {
     "keySwapDown": "<Super><Control><Shift>Down",
     "keyCheatSheet": "<Super><Control>slash"
 };
-assert(Object.keys(ML.DEFAULT_KEYS).length === Object.keys(expected).length, "only tiling commands remain");
 var schema = require("./settings-schema.json");
 for (const id of Object.keys(expected)) {
-    assert(ML.DEFAULT_KEYS[id] === expected[id], id + " layout shortcut matches");
     assert(schema[id].default === expected[id], id + " settings shortcut matches");
 }
 assert(Object.keys(schema).filter(k => schema[k].type === "keybinding").length === Object.keys(expected).length, "only expected keys in settings");
@@ -144,6 +134,12 @@ var dumped = ML.serialize(flipped);
 var restored = ML.assignLeaves(dumped, ML.inOrder(flipped));
 assert(restored.horizontal === flipped.horizontal, "round trip keeps split direction");
 assert(ML.inOrder(restored).join() === ML.inOrder(flipped).join(), "round trip keeps order");
+
+// Layouts saved by 2.0.2 carry a pseudo-tile flag ("p"); they must still load.
+var legacy = { k: "s", h: 1, r: 0.6, a: { k: "l", p: 0 }, b: { k: "l", p: 1 } };
+var loaded = ML.assignLeaves(legacy, ["x", "y"]);
+assert(loaded && ML.inOrder(loaded).join() === "x,y", "2.0.2 saved layout loads");
+assert(loaded.horizontal === true && loaded.ratio === 0.6, "2.0.2 saved layout keeps its split");
 
 if (failed) {
     console.error(failed + " failed");

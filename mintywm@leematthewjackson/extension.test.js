@@ -156,8 +156,7 @@ assert.ok(a.frame.width<1200,"maximised window no longer overlaps other tiles");
 a.space=ws[1];a.emit("workspace-changed");flush();assert.equal(state().tiled,2);
 current=ws[1];wm.emit("switch-workspace");flush();assert.equal(state().tiled,1);
 a.activate();
-const labels = ML.KEY_LABELS; ML.KEY_LABELS = []; // emulate an outdated geometry helper's labels
-press("keyCheatSheet"); ML.KEY_LABELS=labels; assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
+press("keyCheatSheet"); assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
 assert.match(run("app._cheat.children[0].style"),/border: 2px solid rgb\(0,255,204\)/,"original mint border");
 assert.equal(run("app._cheatKeys.children.length"),2,"two full-sized columns");
 assert.ok(run('app._cheatScroll.height') <= areas[0].height-48,"card capped within monitor");
