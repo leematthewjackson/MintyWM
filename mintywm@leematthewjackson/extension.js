@@ -14,7 +14,7 @@
 //
 // MintyWM 2.0: Back to Basics. Automatic dwindle tiling, floating rules,
 // directional focus, and a live status/shortcut popup. Cinnamon owns the rest.
-// Geometry is isolated in mintyLayout.js; settings and lifecycle live here.
+// Geometry is isolated in mintyLayoutCore.js; settings and lifecycle live here.
 
 const Main = imports.ui.main;
 const Meta = imports.gi.Meta;
@@ -30,7 +30,11 @@ let ML = null;
 function loadLayout(path) {
     if (ML) return ML;
     imports.searchPath.unshift(path);
-    ML = imports.mintyLayout.MintyLayout;
+    const layout = imports.mintyLayoutCore.MintyLayout;
+    for (const method of ["reconcile", "solve", "toggleSplit", "swapLeaves", "focusDirection"]) {
+        if (!layout || typeof layout[method] !== "function") throw new Error("Incomplete layout engine: " + method);
+    }
+    ML = layout;
     return ML;
 }
 
@@ -45,6 +49,10 @@ const CONFIG = {
     keyFocusRight: "<Super><Control>Right",
     keyFocusUp: "<Super><Control>Up",
     keyFocusDown: "<Super><Control>Down",
+    keySwapLeft: "<Super><Control><Shift>Left",
+    keySwapRight: "<Super><Control><Shift>Right",
+    keySwapUp: "<Super><Control><Shift>Up",
+    keySwapDown: "<Super><Control><Shift>Down",
     keyCheatSheet: "<Super><Control>slash",
     innerGap: 8,
     outerGap: 8,
@@ -76,13 +84,100 @@ const CONFIG = {
     settleMaxMs: 400,
 };
 
-const KEY_IDS = ["keyToggleTiling", "keyToggleWorkspace", "keyToggleFloat", "keyAlwaysFloat", "keyToggleSplit", "keyRetile", "keyFocusLeft", "keyFocusRight", "keyFocusUp", "keyFocusDown", "keyCheatSheet"];
+const KEY_GROUPS = [
+    [
+        "Tiling",
+        [
+            [
+                "keyToggleTiling",
+                "Pause / resume tiling"
+            ],
+            [
+                "keyToggleWorkspace",
+                "Toggle workspace tiling"
+            ],
+            [
+                "keyToggleSplit",
+                "Change split direction"
+            ],
+            [
+                "keyRetile",
+                "Re-tile workspace"
+            ]
+        ]
+    ],
+    [
+        "Floating",
+        [
+            [
+                "keyToggleFloat",
+                "Toggle floating"
+            ],
+            [
+                "keyAlwaysFloat",
+                "Always float application"
+            ]
+        ]
+    ],
+    [
+        "Status",
+        [
+            [
+                "keyCheatSheet",
+                "Status and shortcuts"
+            ]
+        ]
+    ],
+    [
+        "Focus",
+        [
+            [
+                "keyFocusLeft",
+                "Focus left"
+            ],
+            [
+                "keyFocusRight",
+                "Focus right"
+            ],
+            [
+                "keyFocusUp",
+                "Focus up"
+            ],
+            [
+                "keyFocusDown",
+                "Focus down"
+            ]
+        ]
+    ],
+    [
+        "Swap",
+        [
+            [
+                "keySwapLeft",
+                "Swap left"
+            ],
+            [
+                "keySwapRight",
+                "Swap right"
+            ],
+            [
+                "keySwapUp",
+                "Swap up"
+            ],
+            [
+                "keySwapDown",
+                "Swap down"
+            ]
+        ]
+    ]
+];
+const KEY_IDS = KEY_GROUPS.flatMap(([, rows]) => rows.map(([id]) => id));
 
 // Release old extension-owned grabs on reload; never touch Cinnamon bindings.
-const RETIRED_KEYS = ["keyResetSizes", "keyPop", "keyFullscreen", "keyMaximize", "keyMonocle", "keyPseudo", "keyClose", "keySwapLeft", "keySwapRight", "keySwapUp", "keySwapDown", "keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyFocusNext", "keyFocusPrev", "keySwapNext", "keySwapPrev", "keyMakeFirst", "keyGrow", "keyShrink"];
+const RETIRED_KEYS = ["keyResetSizes", "keyPop", "keyFullscreen", "keyMaximize", "keyMonocle", "keyPseudo", "keyClose", "keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyFocusNext", "keyFocusPrev", "keySwapNext", "keySwapPrev", "keyMakeFirst", "keyGrow", "keyShrink"];
 const NO_MARKS = { focus: false, float: false };
 
-// Geometry lives in mintyLayout.js (node-tested). What stays here is the
+// Geometry lives in mintyLayoutCore.js (node-tested). What stays here is the
 // window-matching and the workspace-list parsing, which talk to settings text.
 
 // Case-insensitive match where * stands for any text. An empty pattern matches nothing.
@@ -276,6 +371,10 @@ class MintyWM {
         this._cheatKeys = null;
         this._cheatFocus = null;
         this._cheatMonitorWidth = 0;
+        this._cheatMonitorHeight = 0;
+        this._cheatScroll = null;
+        this._cheatBody = null;
+        this._cheatWide = false;
         this._boundKeys = new Map();
         this._borders = new Map();      // window -> { box, parent, sig, style, shown }
         this._lastFocus = null;
@@ -457,6 +556,10 @@ class MintyWM {
             keyFocusRight: () => this.focusDir("right"),
             keyFocusUp: () => this.focusDir("up"),
             keyFocusDown: () => this.focusDir("down"),
+            keySwapLeft: () => this.swapDir("left"),
+            keySwapRight: () => this.swapDir("right"),
+            keySwapUp: () => this.swapDir("up"),
+            keySwapDown: () => this.swapDir("down"),
             keyCheatSheet: () => this._toggleCheat(),
         };
         // Clear only MintyWM-owned IDs, including those from version 1.x.
@@ -756,6 +859,23 @@ class MintyWM {
         try { target.activate(global.get_current_time()); } catch (e) { global.logError(e); }
     }
 
+    swapDir(dir) {
+        const win = global.display.focus_window;
+        const placed = this._placedIds(win);
+        if (!placed || !ML || !this._cells.has(win)) return;
+        let from;
+        try { from = win.get_frame_rect(); } catch (e) { return; }
+        const candidates = this._focusCandidates(win).filter(({id}) => {
+            const cell = this._cells.get(id);
+            return cell && cell.key === placed.key && !this._floating.has(id);
+        });
+        const target = ML.focusDirection(from, candidates, dir);
+        if (!target || target === win) return;
+        this._trees[placed.key] = ML.swapLeaves(placed.tree, placed.id, this._wid(target));
+        this._saveTreesSoon();
+        this._retile();
+    }
+
     toggleSplit() {
         const placed = this._placedIds(global.display.focus_window);
         if (!placed) return;
@@ -784,10 +904,10 @@ class MintyWM {
     }
 
     _keyRows() {
-        return (ML ? ML.KEY_LABELS : []).map(([id, action]) => {
+        return KEY_GROUPS.flatMap(([, rows]) => rows).map(([id, action]) => {
             const configured = CONFIG[id];
             const active = this._boundKeys.get(id);
-            return { keys: active ? keyLabel(active) : configured ? keyLabel(configured) : "Unassigned",
+            return { id, keys: active ? keyLabel(active) : configured ? keyLabel(configured) : "Unassigned",
                 action: action, active: !!active, partial: !!active && active !== configured };
         });
     }
@@ -808,6 +928,8 @@ class MintyWM {
         this._cheatStatus = null;
         this._cheatKeys = null;
         this._cheatFocus = null;
+        this._cheatScroll = null;
+        this._cheatBody = null;
     }
 
     _toggleCheat() {
@@ -817,41 +939,52 @@ class MintyWM {
             const monitor = Main.layoutManager.monitors[index] || Main.layoutManager.primaryMonitor;
             if (!monitor) return;
             this._cheatFocus = global.display.focus_window;
-            const layer = new St.Widget({ reactive: true, can_focus: true, track_hover: true });
+            this._cheatMonitorWidth = monitor.width;
+            this._cheatMonitorHeight = monitor.height;
+            this._cheatWide = monitor.width >= 1100 * this._scale();
+            const layer = new St.Widget({
+                reactive: true, can_focus: true, track_hover: true,
+                layout_manager: new Clutter.BinLayout(),
+            });
             this._cheat = layer;
             layer.set_position(monitor.x, monitor.y);
             layer.set_size(monitor.width, monitor.height);
             layer.set_style("background-color: rgba(0,0,0,0.55);");
             const close = () => { this._hideCheat(); return Clutter.EVENT_STOP; };
             layer.connect("button-press-event", close);
+
+            const scroll = new St.ScrollView({
+                reactive: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
+                hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            });
+            scroll.set_style("background-color: rgba(16,20,24,0.98); color: rgb(236,240,241); " +
+                "border-radius: 14px; border: 2px solid rgb(0,255,204);");
+            scroll.clip_to_allocation = true;
+            // Ignore clicks inside the card, but allow the scrollbar to handle its own events.
+            scroll.connect("button-press-event", () => Clutter.EVENT_STOP);
+            this._cheatScroll = scroll;
             const box = new St.BoxLayout({ vertical: true, reactive: true });
-            box.set_style("background-color: rgba(16,20,24,0.98); color: rgb(236,240,241); " +
-                "padding: 8px 28px 22px; border-radius: 14px; border: 2px solid rgb(0,255,204);");
-            box.connect("button-press-event", () => Clutter.EVENT_STOP);
+            box.set_style("padding: 22px 26px; spacing: 10px;");
+            this._cheatBody = box;
             const title = new St.Label({ text: "MintyWM" });
-            title.set_style("font-weight: bold; font-size: 18px; padding-top: 12px;");
+            title.set_style("font-weight: bold; font-size: 20px;");
             box.add_child(title);
-            const hint = new St.Label({ text: "Escape, or a click outside, closes this." });
-            hint.set_style("font-size: 12px; color: rgb(170,180,190); padding-bottom: 12px;");
-            box.add_child(hint);
-            const statusHeading = new St.Label({ text: "CURRENT STATUS" });
-            statusHeading.set_style("font-size: 11px; font-weight: bold; color: rgb(0,255,204); padding-bottom: 6px;");
-            box.add_child(statusHeading);
             this._cheatStatus = new St.Label();
-            this._cheatStatus.set_style("font-size: 13px; color: rgb(186,196,204); padding: 4px 0 14px;");
+            this._cheatStatus.set_style("font-size: 13px; color: rgb(186,196,204); padding: 8px 0 12px; " +
+                "border-bottom: 1px solid rgba(180,190,196,0.22);");
+            this._wrapLabel(this._cheatStatus);
             box.add_child(this._cheatStatus);
-            this._cheatMonitorWidth = monitor.width;
-            this._cheatKeys = new St.BoxLayout({ vertical: false });
+            this._cheatKeys = new St.BoxLayout({ vertical: this._cheatWide ? false : true });
+            this._cheatKeys.set_style("spacing: 28px;");
             box.add_child(this._cheatKeys);
-            layer.add_child(box);
+            const hint = new St.Label({ text: "Esc or click outside to close" });
+            hint.set_style("font-size: 12px; color: rgb(170,180,190); padding-top: 8px;");
+            box.add_child(hint);
+            scroll.add_actor(box);
+            layer.add_child(scroll);
             Main.uiGroup.add_child(layer);
             this._refreshStatus();
             this._refreshCheatKeys();
-            this._later(30, () => {
-                if (this._cheat !== layer) return;
-                box.set_position(Math.max(0, Math.round((monitor.width - box.width) / 2)),
-                    Math.max(0, Math.round((monitor.height - box.height) / 2)));
-            });
             if (!Main.pushModal(layer)) { this._hideCheat(); return; }
             this._cheatModal = true;
             layer.grab_key_focus();
@@ -865,62 +998,77 @@ class MintyWM {
         }
     }
 
+    _wrapLabel(label) {
+        const text = label.get_clutter_text();
+        text.set_line_wrap(true);
+        text.set_ellipsize(imports.gi.Pango.EllipsizeMode.NONE);
+        text.set_line_wrap_mode(imports.gi.Pango.WrapMode.WORD_CHAR);
+    }
+
+    _resizeCheat() {
+        if (!this._cheatScroll || !this._cheatBody) return;
+        const scale = this._scale();
+        const width = Math.min(Math.round((this._cheatWide ? 960 : 550) * scale),
+            Math.max(1, this._cheatMonitorWidth - 48));
+        // Reserve a little width for a possible vertical scrollbar and border.
+        const [, preferred] = this._cheatBody.get_preferred_height(Math.max(1, width - 20));
+        const height = Math.min(Math.ceil(preferred + 8 * scale),
+            Math.max(1, this._cheatMonitorHeight - 48));
+        this._cheatScroll.set_size(width, Math.max(1, height));
+        this._cheat.queue_relayout();
+    }
+
     _refreshStatus() {
         if (!this._cheatStatus) return;
         const s = this._state();
         const mode = !s.globalOn ? "Paused everywhere" : s.on ? "Tiling active" : "Tiling off on this workspace";
-        this._cheatStatus.set_text(mode + "  |  Workspace " + s.workspace + "\n" +
-            s.tiled + " tiled  ·  " + s.floating + " floating" + (s.overflow ? " (" + s.overflow + " did not fit)" : "") + "\n" +
-            "Focused window: " + s.focused + (s.alwaysFloating ? " (app rule: always float)" : ""));
+        this._cheatStatus.set_text(mode + "  ·  Workspace " + s.workspace + "\n" +
+            s.tiled + " tiled  ·  " + s.floating + " floating" + (s.overflow ? " (" + s.overflow + " did not fit)" : "") +
+            "  ·  Focused: " + s.focused + (s.alwaysFloating ? " (always float app)" : ""));
+        this._resizeCheat();
     }
 
     _refreshCheatKeys() {
         if (!this._cheatKeys) return;
         this._cheatKeys.destroy_all_children();
-        const groups = [
-            ["Tiling", ["keyToggleTiling", "keyToggleWorkspace", "keyToggleSplit", "keyRetile"]],
-            ["Window", ["keyToggleFloat", "keyAlwaysFloat"]],
-            ["Focus", ["keyFocusLeft", "keyFocusRight", "keyFocusUp", "keyFocusDown"]],
-            ["Status", ["keyCheatSheet"]],
-        ];
-        const rows = new Map(ML.KEY_LABELS.map(([id, action]) => {
-            const configured = CONFIG[id];
-            const active = this._boundKeys.get(id);
-            const k = keyLabel(active || configured) || "Unassigned";
-            return [id, { keys: k + (!active ? " (not active)" : active !== configured ? " (partial)" : ""), action }];
-        }));
+        const rows = new Map(this._keyRows().map(row => [row.id, row]));
+        const scale = this._scale();
         const column = (sections) => {
-            const col = new St.BoxLayout({ vertical: true });
+            const col = new St.BoxLayout({ vertical: true, x_expand: true });
+            // Equal columns in wide view; compact space for alternate bindings and long labels.
+            const colWidth = this._cheatWide ? Math.min(420 * scale, (this._cheatMonitorWidth - 160) / 2)
+                : Math.min(460 * scale, this._cheatMonitorWidth - 120);
+            col.set_width(Math.max(1, Math.round(colWidth)));
             for (const [label, ids] of sections) {
-                const head = new St.Label({ text: label });
-                head.set_style("font-size: 11px; font-weight: bold; color: rgb(0,255,204); padding-top: 14px; padding-bottom: 6px;");
+                const head = new St.Label({ text: label.toUpperCase() });
+                head.set_style("font-size: 11px; font-weight: bold; color: rgb(0,255,204); padding: 10px 0 5px;");
                 col.add_child(head);
-                for (const id of ids) {
+                for (const [id] of ids) {
                     const row = rows.get(id);
-                    if (!row) continue;
                     const line = new St.BoxLayout({ vertical: false });
-                    const keys = new St.Label({ text: row.keys });
-                    keys.set_style("font-family: monospace; font-size: 13px; min-width: 230px; padding: 2px 16px 2px 0;");
-                    const action = new St.Label({ text: row.action });
-                    action.set_style("font-size: 13px; color: rgb(186,196,204); padding: 2px 0;");
-                    line.add_child(keys);
+                    line.set_style("spacing: 10px; padding: 4px 0;");
+                    const stateHint = !row.active ? " (inactive)" : row.partial ? " (partial)" : "";
+                    const key = new St.Label({ text: row.keys + stateHint });
+                    key.set_style("font-family: monospace; font-size: 12px; color: rgb(236,240,241);");
+                    key.set_width(Math.round(Math.min(colWidth * 0.56, 206 * scale)));
+                    this._wrapLabel(key);
+                    const action = new St.Label({ text: row.action, x_expand: true });
+                    action.set_style("font-size: 13px; color: rgb(186,196,204);");
+                    this._wrapLabel(action);
+                    line.add_child(key);
                     line.add_child(action);
                     col.add_child(line);
                 }
             }
             return col;
         };
-        // Preserve the original two-column layout on normal-sized monitors.
-        // On narrow displays use a single column rather than clipping the popup.
-        if (this._cheatMonitorWidth >= 1100) {
-            this._cheatKeys.add_child(column(groups.slice(0, 2)));
-            const gap = new St.Widget();
-            gap.set_style("min-width: 36px;");
-            this._cheatKeys.add_child(gap);
-            this._cheatKeys.add_child(column(groups.slice(2)));
+        if (this._cheatWide) {
+            this._cheatKeys.add_child(column(KEY_GROUPS.slice(0, 3)));
+            this._cheatKeys.add_child(column(KEY_GROUPS.slice(3)));
         } else {
-            this._cheatKeys.add_child(column(groups));
+            this._cheatKeys.add_child(column(KEY_GROUPS));
         }
+        this._resizeCheat();
     }
 
     // ----- floating windows on top -----------------------------------------
@@ -1922,12 +2070,13 @@ function init(metadata) {
     try {
         loadLayout(metadata.path);
     } catch (e) {
-        global.logError("MintyWM: could not load mintyLayout.js");
+        global.logError("MintyWM: could not load mintyLayoutCore.js");
         global.logError(e);
     }
 }
 
 function enable() {
+    if (!ML) { global.logError("MintyWM: layout engine unavailable; restart Cinnamon or log in again."); return; }
     app = new MintyWM();
     app.enable();
 }

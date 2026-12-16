@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { MintyLayout: ML } = require("./mintyLayout.js");
+const { MintyLayout: ML } = require("./mintyLayoutCore.js");
 const schema = require("./settings-schema.json");
 let signalId = 0, timerId = 0;
 const timers = new Map(), hotkeys = new Map(), errors = [], warnings = [];
@@ -23,6 +23,14 @@ class Actor extends Signals {
     set_style_class_name() {}
     set_text(s) { this.text=s; }
     add_child(child) { this.children.push(child); }
+    add_actor(child) { this.add_child(child); }
+    set_width(w) { this.width=w; }
+    queue_relayout() {}
+    get_clutter_text() { return {set_line_wrap(){},set_ellipsize(){},set_line_wrap_mode(){}}; }
+    get_preferred_height(w) {
+        // A simple recursive estimate for the test; not a real Clutter renderer.
+        return [0, this.children.length ? 30+this.children.reduce((n,c)=>n+c.get_preferred_height(w)[1],0) : 25];
+    }
     destroy_all_children() { for (const child of this.children) child.destroy(); this.children=[]; }
     grab_key_focus() {}
     hide() { this.visible=false; this.hideCount=(this.hideCount||0)+1; }
@@ -100,10 +108,10 @@ const context = {
         bindProperty(_dir,key,property,fn){assert.ok(schema[key],key); this.target[property]=Object.hasOwn(settings,key)?settings[key]:JSON.parse(JSON.stringify(schema[key].default)); callbacks.set(key,fn);}
         setValue(key,value){settings[key]=value; this.target[key]=value;}
         finalize(){callbacks.clear();}
-    }}},gi:{Gio:gio,Meta:{WindowType:{NORMAL:1},MaximizeFlags:{BOTH:3},is_wayland_compositor:()=>false},St:{Widget:Actor,BoxLayout:Actor,Label:Actor},
-        Clutter:{EVENT_STOP:1,EVENT_PROPAGATE:0,KEY_Escape:27,EventType:{KEY_PRESS:1}}},
+    }}},gi:{Gio:gio,Meta:{WindowType:{NORMAL:1},MaximizeFlags:{BOTH:3},is_wayland_compositor:()=>false},St:{Widget:Actor,BoxLayout:Actor,Label:Actor,ScrollView:Actor,PolicyType:{NEVER:0,AUTOMATIC:1}},Pango:{EllipsizeMode:{NONE:0},WrapMode:{WORD_CHAR:0}},
+        Clutter:{BinLayout:class {},ActorAlign:{CENTER:0},EVENT_STOP:1,EVENT_PROPAGATE:0,KEY_Escape:27,EventType:{KEY_PRESS:1}}},
         mainloop:{timeout_add(_delay,fn){const id=++timerId;timers.set(id,fn);return id;},source_remove(id){timers.delete(id);}},
-        searchPath:[],mintyLayout:{MintyLayout:ML}},
+        searchPath:[],mintyLayoutCore:{MintyLayout:ML}},
     global:{display,window_manager:wm,workspace_manager:workspaceManager,stage,ui_scale:1,
         get_window_actors:()=>windows.map(w=>w.actor),get_current_time:()=>1,
         logError:error=>errors.push(String(error)),logWarning:message=>warnings.push(message),log:()=>{}},
@@ -116,13 +124,19 @@ function flush(){let guard=0;while(timers.size){assert.ok(guard++<150,"timers te
 function press(id){assert.ok(hotkeys.has("mintywm-"+id),id);hotkeys.get("mintywm-"+id).fn();flush();}
 function open(name,mon=0,space=ws[0]){const w=new Win(name,mon,space);windows.push(w);display.emit("window-created",w);flush();return w;}
 run('init({path:"."}); enable();');flush();
-assert.equal(hotkeys.size,10,"existing native focus-up conflict remains untouched");
+assert.equal(hotkeys.size,14,"existing native focus-up conflict remains untouched");
 assert.ok(warnings.some(x=>x.includes("keyFocusUp")));
 assert.ok(!hotkeys.has("mintywm-keyClose"));
 const a=open("AppA"), b=open("AppB");
 assert.equal(state().tiled,2);
 assert.ok(a.frame.x+a.frame.width<=b.frame.x || b.frame.x+b.frame.width<=a.frame.x);
 a.activate();press("keyFocusRight");assert.equal(display.focus_window,b);
+// Directional swap is an actual leaf exchange. The original binding remains intact.
+assert.equal(hotkeys.get("mintywm-keySwapLeft").binding,"<Super><Control><Shift>Left");
+const oldA = {...a.frame}, oldB={...b.frame};
+a.activate();press("keySwapRight");assert.deepEqual(a.frame,oldB);assert.deepEqual(b.frame,oldA);
+press("keySwapLeft");assert.deepEqual(a.frame,oldA);assert.deepEqual(b.frame,oldB);
+assert.equal(hotkeys.get("mintywm-keyToggleSplit").binding,"<Super>j");
 const splitBefore = run('app._trees["1:0"].horizontal');
 press("keyToggleSplit");assert.notEqual(run('app._trees["1:0"].horizontal'),splitBefore);
 press("keyToggleSplit");assert.equal(run('app._trees["1:0"].horizontal'),splitBefore);
@@ -141,9 +155,17 @@ assert.equal(state().tiled,3);
 assert.ok(a.frame.width<1200,"maximised window no longer overlaps other tiles");
 a.space=ws[1];a.emit("workspace-changed");flush();assert.equal(state().tiled,2);
 current=ws[1];wm.emit("switch-workspace");flush();assert.equal(state().tiled,1);
-a.activate();press("keyCheatSheet");assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
+a.activate();
+const labels = ML.KEY_LABELS; ML.KEY_LABELS = []; // emulate an outdated geometry helper's labels
+press("keyCheatSheet"); ML.KEY_LABELS=labels; assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
 assert.match(run("app._cheat.children[0].style"),/border: 2px solid rgb\(0,255,204\)/,"original mint border");
-assert.equal(run("app._cheatKeys.children.length"),3,"original two-column menu with spacer");
+assert.equal(run("app._cheatKeys.children.length"),2,"two full-sized columns");
+assert.ok(run('app._cheatScroll.height') <= areas[0].height-48,"card capped within monitor");
+const rendered = run(`(function all(actor) { return [actor.text, ...actor.children.flatMap(all)]; })(app._cheatKeys)`);
+assert.ok(rendered.includes("Change split direction"),"Super+J is displayed");
+assert.ok(rendered.includes("Super+J"),"Super+J is visible");
+assert.ok(rendered.includes("Swap left") && rendered.includes("Swap right"),"swap shortcuts shown");
+assert.ok(rendered.includes("Re-tile workspace"),"manual recovery shown");
 press("keyToggleTiling");assert.match(run("app._cheatStatus.text"),/Paused everywhere/);
 stage.emit("captured-event",{type:()=>1,get_key_symbol:()=>27});assert.equal(modal,null);
 press("keyToggleTiling");

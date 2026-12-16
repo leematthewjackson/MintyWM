@@ -2,7 +2,7 @@
 
 Automatic dwindle tiling for Cinnamon on X11.
 
-Copy this directory to `~/.local/share/cinnamon/extensions/`, restart Cinnamon and enable MintyWM in Extensions. Upgrading? Disable the old extension and remove the retired status applet before copying the new files.
+Copy this directory to `~/.local/share/cinnamon/extensions/`, log out and back in (or reboot) and enable MintyWM in Extensions. Upgrading? Disable the old extension and remove the retired status applet before copying the new files.
 
 | Shortcut | Action |
 |---|---|
@@ -13,6 +13,7 @@ Copy this directory to `~/.local/share/cinnamon/extensions/`, restart Cinnamon a
 | Super+J | Change split direction |
 | Super+Shift+R | Re-tile and recover the active workspace |
 | Ctrl+Super+arrows | Directional focus |
+| Ctrl+Super+Shift+arrows | Swap tiled windows |
 | Ctrl+Super+/ | Live status and shortcut popup |
 
 All shortcut bindings, gaps, borders and floating rules can be adjusted through extension settings. Native Cinnamon controls remain unchanged. No applet or notification queue is required.

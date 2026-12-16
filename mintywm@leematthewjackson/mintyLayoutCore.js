@@ -1,5 +1,5 @@
 // MintyWM layout engine. No GJS imports: node tests require() this file,
-// and the extension loads it with imports.mintyLayout.MintyLayout.
+// and the extension loads it with imports.mintyLayoutCore.MintyLayout.
 //
 // A workspace/monitor keeps an explicit binary tree. Leaves are windows.
 // Splits remember their own orientation and ratio, so a resize or a
@@ -539,6 +539,10 @@ var KEY_LABELS = [
     ["keyFocusUp", "Focus up"],
     ["keyFocusDown", "Focus down"],
     ["keyRetile", "Re-tile now"],
+    ["keySwapLeft", "Swap left"],
+    ["keySwapRight", "Swap right"],
+    ["keySwapUp", "Swap up"],
+    ["keySwapDown", "Swap down"],
     ["keyCheatSheet", "Show status and shortcuts"],
 ];
 
@@ -553,6 +557,10 @@ var DEFAULT_KEYS = {
     keyFocusUp: "<Super><Control>Up",
     keyFocusDown: "<Super><Control>Down",
     keyRetile: "<Super><Shift>r",
+    keySwapLeft: "<Super><Control><Shift>Left",
+    keySwapRight: "<Super><Control><Shift>Right",
+    keySwapUp: "<Super><Control><Shift>Up",
+    keySwapDown: "<Super><Control><Shift>Down",
     keyCheatSheet: "<Super><Control>slash",
 };
 

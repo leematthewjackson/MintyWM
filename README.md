@@ -4,7 +4,7 @@
 
 Open a window and it tiles. Close or minimise it and the other windows fill the space. Float a window when you need to move it freely. Cinnamon remains your desktop environment.
 
-> **Beta software.** Version 2.0.1 restores original split-direction and recovery controls and addresses window-placement regressions found in 2.0. Save your work before trying it and report reproducible problems through [GitHub Issues](https://github.com/leematthewjackson/MintyWM/issues).
+> **Beta software.** Version 2.0.2 restores directional tile swapping, ensures the current layout engine and shortcuts load during an upgrade, and sizes the status popup to its content. Save your work before trying it and report reproducible problems through [GitHub Issues](https://github.com/leematthewjackson/MintyWM/issues).
 
 ## Why Back to Basics?
 
@@ -34,7 +34,7 @@ Restart Cinnamon (Alt+F2, type `r`, Enter), then open **System Settings → Exte
 1. Disable MintyWM in Extensions and remove the old MintyWM Status applet from the panel through Applets.
 2. Update your clone with `git pull --ff-only`.
 3. Copy the new extension folder over the existing one using the command above.
-4. Restart Cinnamon, then enable MintyWM again.
+4. Log out and back in (or reboot), then enable MintyWM again. This clears older cached JavaScript modules during an upgrade.
 
 The extension UUID and surviving settings IDs are unchanged, including gap sizes, colours, border thickness, corner radii, floating rules and the retained shortcut bindings. The Cinnamon settings system handles schema updates. Old pseudo-tile state is ignored. You can remove the obsolete applet files from `~/.local/share/cinnamon/applets/mintywm-status@leematthewjackson` after removing it from the panel.
 
@@ -49,6 +49,7 @@ The extension UUID and surviving settings IDs are unchanged, including gap sizes
 | Super+J | Change the focused tile’s split direction |
 | Super+Shift+R | Re-tile and recover the active workspace |
 | Ctrl+Super+arrows | Focus a window in that direction |
+| Ctrl+Super+Shift+arrows | Swap with the tiled window in that direction |
 | Ctrl+Super+/ | Open current status and shortcuts |
 
 Change any of these in **Extensions → MintyWM → Keyboard**. The popup shows the active configured bindings (or marks unassigned/conflicting bindings). Escape or clicking outside closes it.
@@ -62,6 +63,7 @@ Native desktop shortcuts remain with Cinnamon. MintyWM does not assign workspace
 - If a window cannot fit, it floats instead of becoming a tiny tile. It stays where you leave it until you explicitly tile it again.
 - Use Super+T to float a window, then move, resize or snap it using Cinnamon. As in the original implementation, managed tiles release native maximisation or snap state so they can fit correctly; float the window or pause tiling to use those native controls. Fullscreen windows remain native and rejoin tiling when restored.
 - Use Ctrl+Super+arrows to focus visible windows in a direction, including floating windows and windows on adjacent monitors.
+- Use Ctrl+Super+Shift+arrows to swap two tiled windows within the current monitor and workspace. Native Super+Shift+arrow shortcuts are untouched.
 - Special windows such as dialogs, menus and tooltips are excluded from tiling.
 
 ### Floating rules
@@ -72,7 +74,7 @@ Edit **Floating apps** in settings to enable a rule, enter a class or optional t
 
 ### Status popup
 
-Press **Ctrl+Super+/** to open the original dark, mint-accented shortcut popup and see whether tiling is active, paused globally or disabled for this workspace; the current workspace, tiled and floating counts, overflow count, focused-window state, persistent floating rule and the available shortcuts, organised into the original styled sections. No desktop notifications are generated.
+Press **Ctrl+Super+/** to open the original dark, mint-accented shortcut popup and see whether tiling is active, paused globally or disabled for this workspace; the current workspace, tiled and floating counts, overflow count, focused-window state, persistent floating rule and the available shortcuts, organised into compact styled sections. The popup is centred and scrolls if its content exceeds available screen space. No desktop notifications are generated.
 
 ## Settings
 

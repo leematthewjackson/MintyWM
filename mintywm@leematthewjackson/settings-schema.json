@@ -77,15 +77,19 @@
             "keys": [
                 "keyToggleTiling",
                 "keyToggleWorkspace",
-                "keyToggleFloat",
-                "keyAlwaysFloat",
                 "keyToggleSplit",
                 "keyRetile",
+                "keyToggleFloat",
+                "keyAlwaysFloat",
+                "keyCheatSheet",
                 "keyFocusLeft",
                 "keyFocusRight",
                 "keyFocusUp",
                 "keyFocusDown",
-                "keyCheatSheet"
+                "keySwapLeft",
+                "keySwapRight",
+                "keySwapUp",
+                "keySwapDown"
             ]
         }
     },
@@ -348,5 +352,25 @@
     "splitRatios": {
         "type": "generic",
         "default": {}
+    },
+    "keySwapLeft": {
+        "type": "keybinding",
+        "default": "<Super><Control><Shift>Left",
+        "description": "Swap with the window to the left"
+    },
+    "keySwapRight": {
+        "type": "keybinding",
+        "default": "<Super><Control><Shift>Right",
+        "description": "Swap with the window to the right"
+    },
+    "keySwapUp": {
+        "type": "keybinding",
+        "default": "<Super><Control><Shift>Up",
+        "description": "Swap with the window above"
+    },
+    "keySwapDown": {
+        "type": "keybinding",
+        "default": "<Super><Control><Shift>Down",
+        "description": "Swap with the window below"
     }
 }

@@ -1,6 +1,6 @@
 "use strict";
 
-var ML = require("./mintyLayout.js").MintyLayout;
+var ML = require("./mintyLayoutCore.js").MintyLayout;
 var failed = 0;
 
 function assert(cond, msg) {
@@ -116,6 +116,10 @@ var expected = {
     "keyFocusRight": "<Super><Control>Right",
     "keyFocusUp": "<Super><Control>Up",
     "keyFocusDown": "<Super><Control>Down",
+    "keySwapLeft": "<Super><Control><Shift>Left",
+    "keySwapRight": "<Super><Control><Shift>Right",
+    "keySwapUp": "<Super><Control><Shift>Up",
+    "keySwapDown": "<Super><Control><Shift>Down",
     "keyCheatSheet": "<Super><Control>slash"
 };
 assert(Object.keys(ML.DEFAULT_KEYS).length === Object.keys(expected).length, "only tiling commands remain");
@@ -129,6 +133,11 @@ assert(schema.innerGap.default === 8 && schema.outerGap.default === 8, "gaps pre
 assert(schema.borders.default === true && schema.borderWidth.default === 2, "borders preserved");
 audit("offset monitor", { x: -1920, y: 28, width: 1920, height: 1052 }, ["a","b","c"], 8, 8);
 audit("4K monitor", { x: 1920, y: 32, width: 3840, height: 2128 }, ["a","b","c","d"], 8, 8);
+
+// Swapping moves leaf identities, not the underlying split/divider geometry.
+var swapped = ML.swapLeaves(tree, "a", "b");
+assert(ML.inOrder(swapped).join() === "b,a", "swap places the two windows in opposite slots");
+assert(swapped.horizontal === tree.horizontal && swapped.ratio === tree.ratio, "swap keeps layout geometry");
 
 // Serialize round-trip keeps orientation.
 var dumped = ML.serialize(flipped);
