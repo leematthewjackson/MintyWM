@@ -120,6 +120,18 @@ const KEY_IDS = KEY_GROUPS.flatMap(([, rows]) => rows.map(([id]) => id));
 const RETIRED_KEYS = ["keyResetSizes", "keyPop", "keyFullscreen", "keyMaximize", "keyMonocle", "keyPseudo", "keyClose", "keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyFocusNext", "keyFocusPrev", "keySwapNext", "keySwapPrev", "keyMakeFirst", "keyGrow", "keyShrink"];
 const NO_MARKS = { focus: false, float: false };
 
+// Timings, in milliseconds. These values are tuned on real Cinnamon; change with care.
+const TIMING = {
+    LOOK_CHANGE: 30,          // gather a burst of gap/border setting changes into one re-tile
+    POSITION_CHECK: 150,      // re-check that placed windows stayed where they were put
+    STUCK_FIRST_CHECK: 250,   // look for window pictures drawn in the wrong place
+    STUCK_RECHECK: 300,       // follow-up rounds of that check
+    VEIL_MAX: 450,            // longest a new window stays hidden while it is placed; then shown anyway
+    TREE_SAVE: 500,           // save layouts once resizing and swapping go quiet
+    AFTER_ENABLE: 900,        // Cinnamon can finish restoring windows after enable() on a restart
+    AFTER_MONITORS: 1000,     // panels and work areas settle a little after a monitor change or resume
+};
+
 // Geometry lives in mintyLayoutCore.js (node-tested). What stays here is the
 // window-matching and the workspace-list parsing, which talk to settings text.
 
@@ -221,7 +233,6 @@ function oneKeyLabel(accel) {
     const shown = key.length === 1 ? key.toUpperCase() : (names[key] || key);
     return mods.concat(shown).filter(Boolean).join("+");
 }
-// --- layout:end
 
 // Compare equivalent modifier spellings without writing to desktop settings.
 function bindingIdentity(binding) {
@@ -366,7 +377,7 @@ class MintyWM {
             this._settle();
             // Panels and work areas can take a moment to settle after a monitor change
             // or a resume, so lay out once more a little later.
-            this._later(1000, () => this._settle());
+            this._later(TIMING.AFTER_MONITORS, () => this._settle());
         });
         this._connect(global.display, "window-entered-monitor", () => this._settle(), true);
         this._connect(global.display, "workareas-changed", () => {
@@ -394,7 +405,7 @@ class MintyWM {
         this._settle();
         // Cinnamon can finish restoring window frames after enable() on a shell restart.
         // A bounded follow-up recovers the final geometry without a polling loop.
-        this._later(900, () => this._settle());
+        this._later(TIMING.AFTER_ENABLE, () => this._settle());
     }
 
     disable() {
@@ -524,7 +535,7 @@ class MintyWM {
     // actors are thrown away and made again, so no old style can survive the change.
     _onLookChanged() {
         if (this._lookId) this._cancel(this._lookId);
-        this._lookId = this._later(30, () => {
+        this._lookId = this._later(TIMING.LOOK_CHANGE, () => {
             this._lookId = 0;
             for (const win of [...this._borders.keys()]) this._dropBorder(win);
             this._retile();
@@ -682,7 +693,7 @@ class MintyWM {
 
     _saveTreesSoon() {
         if (this._treeSaveId) this._cancel(this._treeSaveId);
-        this._treeSaveId = this._later(500, () => this._saveTreesNow());
+        this._treeSaveId = this._later(TIMING.TREE_SAVE, () => this._saveTreesNow());
     }
 
     _saveTreesNow() {
@@ -1046,7 +1057,7 @@ class MintyWM {
             this._ruled.add(win);
             this._parked = this._parked.filter((w) => w !== win);
             if (this._saved.has(win)) this._restoreFloat(win);   // we had already tiled it
-        } else if (!d && this._ruled.has(win)) {
+        } else if (this._ruled.has(win)) {
             this._floating.delete(win);   // its rule was removed or switched off
             this._ruled.delete(win);
             this._bump(win);
@@ -1316,9 +1327,6 @@ class MintyWM {
             c.indexOf("xterm") >= 0 || c.indexOf("blackbox") >= 0 || c === "kgx" || c.indexOf("foot") >= 0;
     }
 
-    // How long a brand new window may stay invisible while it is moved into its tile.
-    // Past this it is shown anyway, so a stubborn app cannot leave a blank screen.
-
     // Will we tile this window once it has a real size? The on-screen check is
     // skipped: a new window is often still tiny, and that is exactly when it
     // must stay hidden. Floating windows and tiling-off workspaces are not hidden.
@@ -1349,7 +1357,8 @@ class MintyWM {
             this._applyRule(win);
             if (!this._mightTile(win)) return;
             this._veil.add(win);
-            const cap = this._later(450, () => this._reveal(win));
+            // Never leave it invisible: past TIMING.VEIL_MAX it is shown wherever it is.
+            const cap = this._later(TIMING.VEIL_MAX, () => this._reveal(win));
             this._veilTimers.set(win, cap);
         }
         try {
@@ -1377,7 +1386,7 @@ class MintyWM {
         for (const win of [...this._veil]) this._reveal(win);
     }
 
-    // Show a concealed window once its frame is where we just put it.
+    // Keep every concealed window hidden: Cinnamon may have shown its picture since.
     _rehideVeiled() {
         for (const win of this._veil) {
             try {
@@ -1681,7 +1690,7 @@ class MintyWM {
     // the borders. If something still had to be moved, look again, up to three times.
     _afterPlace(round) {
         if (this._afterId) this._cancel(this._afterId);
-        this._afterId = this._later(150, () => {
+        this._afterId = this._later(TIMING.POSITION_CHECK, () => {
             this._afterId = 0;
             let again = false;
             for (const win of [...this._targets.keys()]) {
@@ -1887,7 +1896,7 @@ class MintyWM {
     // Round 2: still wrong? Move the picture ourselves.
     _stuckCheck(round) {
         if (this._stuckId) this._cancel(this._stuckId);
-        this._stuckId = this._later(round === 0 ? 250 : 300, () => {
+        this._stuckId = this._later(round === 0 ? TIMING.STUCK_FIRST_CHECK : TIMING.STUCK_RECHECK, () => {
             this._stuckId = 0;
             const off = this._visibleHere().filter((win) => this._pictureOff(win));
             if (!off.length) return;
