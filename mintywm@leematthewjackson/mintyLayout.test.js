@@ -59,14 +59,6 @@ var again = ML.layoutTree(flipped, { x: 0, y: 0, width: 800, height: 2000 }, 8, 
 assert(again.length === 2, "flip survives a tall area");
 assert(ML.toggleSplit(flipped, "b").horizontal === before, "toggle split is reversible");
 
-// Resize width does not move a vertical-only tree's height ratio blindly.
-var wide = ML.resizeAlong(tree, "a", "h", 0.1);
-if (tree.horizontal) {
-    assert(wide && wide.ratio > tree.ratio, "grow width increases root ratio when split is horizontal");
-} else {
-    assert(wide === null || wide.ratio === tree.ratio, "no horizontal ancestor means no width change at root");
-}
-
 // Closing the first leaf keeps the sibling subtree.
 var three = ML.reconcile(null, ["a", "b", "c"], { area: hd, inner: 8, outer: 8 });
 var rest = ML.removeId(three, "a");
@@ -122,10 +114,8 @@ var expected = {
     "keySwapDown": "<Super><Control><Shift>Down",
     "keyCheatSheet": "<Super><Control>slash"
 };
-assert(Object.keys(ML.DEFAULT_KEYS).length === Object.keys(expected).length, "only tiling commands remain");
 var schema = require("./settings-schema.json");
 for (const id of Object.keys(expected)) {
-    assert(ML.DEFAULT_KEYS[id] === expected[id], id + " layout shortcut matches");
     assert(schema[id].default === expected[id], id + " settings shortcut matches");
 }
 assert(Object.keys(schema).filter(k => schema[k].type === "keybinding").length === Object.keys(expected).length, "only expected keys in settings");
@@ -144,6 +134,24 @@ var dumped = ML.serialize(flipped);
 var restored = ML.assignLeaves(dumped, ML.inOrder(flipped));
 assert(restored.horizontal === flipped.horizontal, "round trip keeps split direction");
 assert(ML.inOrder(restored).join() === ML.inOrder(flipped).join(), "round trip keeps order");
+
+// Older saved layouts, including ones that contain obsolete pseudo flags,
+// retain the same tile geometry on upgrade and on rollback to 2.0.2.
+var legacy = { k: "s", h: 0, r: 0.35, a: { k: "l", p: 1 }, b: { kind: "leaf", pseudo: true } };
+var legacyTree = ML.assignLeaves(legacy, ["a", "b"]);
+assert(legacyTree && legacyTree.horizontal === false && legacyTree.ratio === 0.35, "legacy layout restores divider direction and ratio");
+assert(ML.inOrder(legacyTree).join() === "a,b", "legacy layout restores order");
+assert(JSON.stringify(ML.layoutTree(legacyTree, hd, 8, 8).map(c => c.rect)) ===
+    JSON.stringify(ML.layoutTree(ML.assignLeaves({k:"s", h:0, r:0.35, a:{k:"l"}, b:{k:"l"}}, ["a","b"]), hd, 8, 8).map(c => c.rect)),
+    "obsolete pseudo flags have no effect on geometry");
+assert(!Object.hasOwn(ML.serialize(legacyTree).a, "p"), "discard obsolete pseudo data when saving");
+assert(ML.assignLeaves(legacy, ["a"]) === null, "same window-count compatibility check");
+
+// The 1.x migration and mouse resize remain supported.
+var migrated = ML.applyRatios(tree, [0.63]);
+assert(migrated.ratio === 0.63, "legacy split ratio migration remains");
+var resized = ML.setRatioAt(migrated, [], ML.ratioAt(hd, true, 1152));
+assert(resized.ratio === 0.6, "mouse divider resize remains");
 
 if (failed) {
     console.error(failed + " failed");

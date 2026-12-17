@@ -4,7 +4,7 @@
 
 Open a window and it tiles. Close or minimise it and the other windows fill the space. Float a window when you need to move it freely. Cinnamon remains your desktop environment.
 
-> **Beta software.** Version 2.0.2 restores directional tile swapping, ensures the current layout engine and shortcuts load during an upgrade, and sizes the status popup to its content. Save your work before trying it and report reproducible problems through [GitHub Issues](https://github.com/leematthewjackson/MintyWM/issues).
+> **Beta software.** Version 2.0.3 is a maintenance cleanup of 2.0.2. It removes unused code and consolidates shortcut defaults, preserving the established shortcuts, styling, layout behaviour and settings. Save your work before trying it and report reproducible problems through [GitHub Issues](https://github.com/leematthewjackson/MintyWM/issues).
 
 ## Why Back to Basics?
 

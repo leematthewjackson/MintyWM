@@ -1,6 +1,6 @@
 # MintyWM 2.0: Back to Basics
 
-Automatic dwindle tiling for Cinnamon on X11.
+Automatic dwindle tiling for Cinnamon on X11. Version 2.0.3 is a cleanup of 2.0.2, with the same user-facing features and controls.
 
 Copy this directory to `~/.local/share/cinnamon/extensions/`, log out and back in (or reboot) and enable MintyWM in Extensions. Upgrading? Disable the old extension and remove the retired status applet before copying the new files.
 
