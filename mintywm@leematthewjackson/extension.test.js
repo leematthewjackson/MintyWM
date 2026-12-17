@@ -80,6 +80,7 @@ class Win extends Signals {
     activate() { display.focus_window=this; display.emit("notify::focus-window"); }
 }
 const settings = {}, callbacks = new Map();
+let failSettings = false;
 const bindingSettings = {
     "org.cinnamon.desktop.keybindings": {"custom-list":["custom0"]},
     "org.cinnamon.desktop.keybindings.wm": {"close":["<Super>w"], "native-test":["<Primary><Super>Up"]},
@@ -89,7 +90,7 @@ const settingsSources = {
     lookup(id) { return id in bindingSettings ? {list_keys:()=>Object.keys(bindingSettings[id])} :
         id.endsWith(".custom-keybinding") ? {} : null; }
 };
-const gio = {SettingsSchemaSource:{get_default:()=>settingsSources},Settings:{
+const gio = {File:{new_for_path:path=>({load_contents:()=>[true,fs.readFileSync(path),null]})},SettingsSchemaSource:{get_default:()=>settingsSources},Settings:{
     new(id){return {get_value:k=>({get_type_string:()=>Array.isArray(bindingSettings[id][k])?"as":"s"}),get_strv:k=>bindingSettings[id][k]};},
     new_with_path(){return {get_strv:()=>["<Super>e"]};}
 }};
@@ -104,14 +105,15 @@ const Main = {
 };
 const context = {
     imports:{ui:{main:Main,settings:{BindingDirection:{IN:0},ExtensionSettings: class {
-        constructor(target) { this.target=target; }
+        constructor(target) { if (failSettings) throw new Error("simulated settings unavailable"); this.target=target; }
         bindProperty(_dir,key,property,fn){assert.ok(schema[key],key); this.target[property]=Object.hasOwn(settings,key)?settings[key]:JSON.parse(JSON.stringify(schema[key].default)); callbacks.set(key,fn);}
         setValue(key,value){settings[key]=value; this.target[key]=value;}
         finalize(){callbacks.clear();}
     }}},gi:{Gio:gio,Meta:{WindowType:{NORMAL:1},MaximizeFlags:{BOTH:3},is_wayland_compositor:()=>false},St:{Widget:Actor,BoxLayout:Actor,Label:Actor,ScrollView:Actor,PolicyType:{NEVER:0,AUTOMATIC:1}},Pango:{EllipsizeMode:{NONE:0},WrapMode:{WORD_CHAR:0}},
         Clutter:{BinLayout:class {},ActorAlign:{CENTER:0},EVENT_STOP:1,EVENT_PROPAGATE:0,KEY_Escape:27,EventType:{KEY_PRESS:1}}},
         mainloop:{timeout_add(_delay,fn){const id=++timerId;timers.set(id,fn);return id;},source_remove(id){timers.delete(id);}},
-        searchPath:[],mintyLayoutCore:{MintyLayout:ML}},
+        byteArray:{toString:bytes=>bytes.toString("utf8")},searchPath:[],mintyLayoutCore:{MintyLayout:ML}},
+    extensionPath:__dirname,
     global:{display,window_manager:wm,workspace_manager:workspaceManager,stage,ui_scale:1,
         get_window_actors:()=>windows.map(w=>w.actor),get_current_time:()=>1,
         logError:error=>errors.push(String(error)),logWarning:message=>warnings.push(message),log:()=>{}},
@@ -123,7 +125,42 @@ const state = () => context.global.mintywm.state();
 function flush(){let guard=0;while(timers.size){assert.ok(guard++<150,"timers terminate"); const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}}
 function press(id){assert.ok(hotkeys.has("mintywm-"+id),id);hotkeys.get("mintywm-"+id).fn();flush();}
 function open(name,mon=0,space=ws[0]){const w=new Win(name,mon,space);windows.push(w);display.emit("window-created",w);flush();return w;}
-run('init({path:"."}); enable();');flush();
+// An incomplete installation must fail safely instead of tiling without keys.
+run('init({path:extensionPath + "/missing"}); enable();');
+assert.equal(hotkeys.size,0);
+assert.equal(context.global.mintywm,undefined);
+assert.ok(errors.some(error=>error.includes("shortcut defaults")));
+errors.length=0;
+run('init({path:extensionPath});');
+const schemaKeys = Object.keys(schema).filter(key => schema[key].type === "keybinding").sort();
+assert.deepEqual(Array.from(run("KEY_IDS")).sort(),schemaKeys,"schema and popup list the same shortcut IDs");
+for (const key of schemaKeys) assert.equal(run("CONFIG[" + JSON.stringify(key) + "]"),schema[key].default,"fallback matches schema: " + key);
+// A missing Cinnamon settings service must not silently remove tiling controls.
+failSettings = true;
+run("enable()");flush();
+assert.ok(hotkeys.has("mintywm-keyCheatSheet"));
+assert.equal(hotkeys.get("mintywm-keyToggleSplit").binding,schema.keyToggleSplit.default);
+assert.ok(errors.some(error=>error.includes("simulated settings unavailable")));
+run("disable()");assert.equal(hotkeys.size,0);assert.equal(timers.size,0);
+failSettings = false;
+errors.length = 0;
+// A saved custom key must override the schema; a deliberately empty key remains empty.
+settings.keyToggleSplit = "<Super><Alt>j";
+settings.keyFocusDown = "";
+run("enable()");flush();
+assert.equal(hotkeys.get("mintywm-keyToggleSplit").binding,"<Super><Alt>j");
+assert.ok(!hotkeys.has("mintywm-keyFocusDown"));
+run("disable()");
+failSettings = true;
+run("enable()");flush();
+assert.equal(hotkeys.get("mintywm-keyToggleSplit").binding,"<Super><Alt>j","retain loaded custom key if settings subsequently fail");
+assert.ok(!hotkeys.has("mintywm-keyFocusDown"),"retain intentionally disabled key if settings subsequently fail");
+run("disable()");
+failSettings = false;
+errors.length = 0;
+delete settings.keyToggleSplit;
+delete settings.keyFocusDown;
+run("enable()");flush();
 assert.equal(hotkeys.size,14,"existing native focus-up conflict remains untouched");
 assert.ok(warnings.some(x=>x.includes("keyFocusUp")));
 assert.ok(!hotkeys.has("mintywm-keyClose"));
@@ -156,8 +193,8 @@ assert.ok(a.frame.width<1200,"maximised window no longer overlaps other tiles");
 a.space=ws[1];a.emit("workspace-changed");flush();assert.equal(state().tiled,2);
 current=ws[1];wm.emit("switch-workspace");flush();assert.equal(state().tiled,1);
 a.activate();
-const labels = ML.KEY_LABELS; ML.KEY_LABELS = []; // emulate an outdated geometry helper's labels
-press("keyCheatSheet"); ML.KEY_LABELS=labels; assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
+ML.KEY_LABELS = []; // emulate an outdated geometry helper's labels
+press("keyCheatSheet"); delete ML.KEY_LABELS; assert.ok(modal);assert.match(run("app._cheatStatus.text"),/Workspace 2/);
 assert.match(run("app._cheat.children[0].style"),/border: 2px solid rgb\(0,255,204\)/,"original mint border");
 assert.equal(run("app._cheatKeys.children.length"),2,"two full-sized columns");
 assert.ok(run('app._cheatScroll.height') <= areas[0].height-48,"card capped within monitor");
@@ -169,7 +206,13 @@ assert.ok(rendered.includes("Re-tile workspace"),"manual recovery shown");
 press("keyToggleTiling");assert.match(run("app._cheatStatus.text"),/Paused everywhere/);
 stage.emit("captured-event",{type:()=>1,get_key_symbol:()=>27});assert.equal(modal,null);
 press("keyToggleTiling");
+const ownedBorders = run("Array.from(app._borders.values(), border => border.box)");
 run("disable()");assert.equal(hotkeys.size,0);assert.equal(timers.size,0);assert.equal(display.signals.size,0);assert.equal(stage.signals.size,0);
+assert.ok(ownedBorders.every(actor=>!actor.visible),"owned border actors are destroyed");
+assert.equal(wm.signals.size,0);
+assert.equal(workspaceManager.signals.size,0);
+assert.equal(Main.layoutManager.signals.size,0);
+assert.equal(callbacks.size,0);
 assert.ok(windows.every(w=>w.signals.size===0 && !w.above));
 assert.equal(context.global.mintywm,undefined);
 // Simulate shell restart with a late-restored full-size window. The follow-up

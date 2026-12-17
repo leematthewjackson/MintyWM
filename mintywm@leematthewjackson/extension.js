@@ -39,21 +39,6 @@ function loadLayout(path) {
 }
 
 const CONFIG = {
-    keyToggleTiling: "<Super><Control>t",
-    keyToggleWorkspace: "<Super><Alt>t",
-    keyToggleFloat: "<Super>t",
-    keyToggleSplit: "<Super>j",
-    keyRetile: "<Super><Shift>r",
-    keyAlwaysFloat: "<Super><Shift>t",
-    keyFocusLeft: "<Super><Control>Left",
-    keyFocusRight: "<Super><Control>Right",
-    keyFocusUp: "<Super><Control>Up",
-    keyFocusDown: "<Super><Control>Down",
-    keySwapLeft: "<Super><Control><Shift>Left",
-    keySwapRight: "<Super><Control><Shift>Right",
-    keySwapUp: "<Super><Control><Shift>Up",
-    keySwapDown: "<Super><Control><Shift>Down",
-    keyCheatSheet: "<Super><Control>slash",
     innerGap: 8,
     outerGap: 8,
     minTileWidth: 200,
@@ -85,97 +70,69 @@ const CONFIG = {
 };
 
 const KEY_GROUPS = [
-    [
-        "Tiling",
-        [
-            [
-                "keyToggleTiling",
-                "Pause / resume tiling"
-            ],
-            [
-                "keyToggleWorkspace",
-                "Toggle workspace tiling"
-            ],
-            [
-                "keyToggleSplit",
-                "Change split direction"
-            ],
-            [
-                "keyRetile",
-                "Re-tile workspace"
-            ]
-        ]
-    ],
-    [
-        "Floating",
-        [
-            [
-                "keyToggleFloat",
-                "Toggle floating"
-            ],
-            [
-                "keyAlwaysFloat",
-                "Always float application"
-            ]
-        ]
-    ],
-    [
-        "Status",
-        [
-            [
-                "keyCheatSheet",
-                "Status and shortcuts"
-            ]
-        ]
-    ],
-    [
-        "Focus",
-        [
-            [
-                "keyFocusLeft",
-                "Focus left"
-            ],
-            [
-                "keyFocusRight",
-                "Focus right"
-            ],
-            [
-                "keyFocusUp",
-                "Focus up"
-            ],
-            [
-                "keyFocusDown",
-                "Focus down"
-            ]
-        ]
-    ],
-    [
-        "Swap",
-        [
-            [
-                "keySwapLeft",
-                "Swap left"
-            ],
-            [
-                "keySwapRight",
-                "Swap right"
-            ],
-            [
-                "keySwapUp",
-                "Swap up"
-            ],
-            [
-                "keySwapDown",
-                "Swap down"
-            ]
-        ]
-    ]
+    ["Tiling", [
+        ["keyToggleTiling", "Pause / resume tiling"],
+        ["keyToggleWorkspace", "Toggle workspace tiling"],
+        ["keyToggleSplit", "Change split direction"],
+        ["keyRetile", "Re-tile workspace"],
+    ]],
+    ["Floating", [
+        ["keyToggleFloat", "Toggle floating"],
+        ["keyAlwaysFloat", "Always float application"],
+    ]],
+    ["Status", [
+        ["keyCheatSheet", "Status and shortcuts"],
+    ]],
+    ["Focus", [
+        ["keyFocusLeft", "Focus left"],
+        ["keyFocusRight", "Focus right"],
+        ["keyFocusUp", "Focus up"],
+        ["keyFocusDown", "Focus down"],
+    ]],
+    ["Swap", [
+        ["keySwapLeft", "Swap left"],
+        ["keySwapRight", "Swap right"],
+        ["keySwapUp", "Swap up"],
+        ["keySwapDown", "Swap down"],
+    ]],
 ];
 const KEY_IDS = KEY_GROUPS.flatMap(([, rows]) => rows.map(([id]) => id));
+
+// The schema is the sole source of default shortcuts. Load those independently
+// of Cinnamon's saved-settings bindings, so keys still work if binding fails.
+// Do this once per loaded module: re-enabling should not discard custom keys
+// already loaded into CONFIG.
+let shortcutDefaultsReady = false;
+function loadShortcutDefaults(path) {
+    if (shortcutDefaultsReady) return;
+    const [ok, contents] = Gio.File.new_for_path(path + "/settings-schema.json").load_contents(null);
+    if (!ok) throw new Error("Could not read settings-schema.json");
+    const schema = JSON.parse(imports.byteArray.toString(contents));
+    const defaults = {};
+    for (const key of KEY_IDS) {
+        const entry = schema[key];
+        if (!entry || entry.type !== "keybinding" || typeof entry.default !== "string" || !entry.default) {
+            throw new Error("Missing shortcut default: " + key);
+        }
+        defaults[key] = entry.default;
+    }
+    Object.assign(CONFIG, defaults);
+    shortcutDefaultsReady = true;
+}
 
 // Release old extension-owned grabs on reload; never touch Cinnamon bindings.
 const RETIRED_KEYS = ["keyResetSizes", "keyPop", "keyFullscreen", "keyMaximize", "keyMonocle", "keyPseudo", "keyClose", "keyGrowWidth", "keyShrinkWidth", "keyGrowHeight", "keyShrinkHeight", "keyFocusNext", "keyFocusPrev", "keySwapNext", "keySwapPrev", "keyMakeFirst", "keyGrow", "keyShrink"];
 const NO_MARKS = { focus: false, float: false };
+
+const LOOK_CHANGE_MS = 30;
+const POSITION_RECHECK_MS = 150;
+const STUCK_FIRST_CHECK_MS = 250;
+const STUCK_FOLLOWUP_MS = 300;
+// Never leave a new window invisible indefinitely if it refuses placement.
+const VEIL_MAX_MS = 450;
+const TREE_SAVE_MS = 500;
+const POST_ENABLE_MS = 900;
+const POST_MONITOR_CHANGE_MS = 1000;
 
 // Geometry lives in mintyLayoutCore.js (node-tested). What stays here is the
 // window-matching and the workspace-list parsing, which talk to settings text.
@@ -278,7 +235,6 @@ function oneKeyLabel(accel) {
     const shown = key.length === 1 ? key.toUpperCase() : (names[key] || key);
     return mods.concat(shown).filter(Boolean).join("+");
 }
-// --- layout:end
 
 // Compare equivalent modifier spellings without writing to desktop settings.
 function bindingIdentity(binding) {
@@ -423,7 +379,7 @@ class MintyWM {
             this._settle();
             // Panels and work areas can take a moment to settle after a monitor change
             // or a resume, so lay out once more a little later.
-            this._later(1000, () => this._settle());
+            this._later(POST_MONITOR_CHANGE_MS, () => this._settle());
         });
         this._connect(global.display, "window-entered-monitor", () => this._settle(), true);
         this._connect(global.display, "workareas-changed", () => {
@@ -451,7 +407,7 @@ class MintyWM {
         this._settle();
         // Cinnamon can finish restoring window frames after enable() on a shell restart.
         // A bounded follow-up recovers the final geometry without a polling loop.
-        this._later(900, () => this._settle());
+        this._later(POST_ENABLE_MS, () => this._settle());
     }
 
     disable() {
@@ -482,37 +438,18 @@ class MintyWM {
         for (const win of [...this._borders.keys()]) this._dropBorder(win);
         for (const win of [...this._above]) this._setAbove(win, false);
         this._above.clear();
-        this._noTile = new Set();
         try { delete global.mintywm; } catch (e) { global.mintywm = undefined; }
+        // Release resource bookkeeping and defensively invalidate window callbacks.
+        // The module-level disable() discards this instance; layout state does not
+        // need reinitialising here.
         this._conns = [];
         this._winConns.clear();
         this._watching.clear();
         this._timers.clear();
-        this._order = [];
         this._known.clear();
-        this._floating.clear();
-        this._saved.clear();
-        this._ruled.clear();
-        this._userTouched.clear();
-        this._decided.clear();
         this._targets.clear();
-        this._minSize.clear();
-        this._overflow.clear();
-        this._parked = [];
-        this._parkSpot.clear();
-        this._relayout = 0;
-        this._cells.clear();
-        this._trees = {};
-        this._treeSaveId = 0;
-        this._pendingMap.clear();
         this._veil.clear();
         this._veilTimers.clear();
-        this._settleId = 0;
-        this._settleSince = 0;
-        this._afterId = 0;
-        this._lookId = 0;
-        this._stuckId = 0;
-        this._lastFocus = null;
     }
 
     // ----- settings --------------------------------------------------------
@@ -604,7 +541,7 @@ class MintyWM {
     // actors are thrown away and made again, so no old style can survive the change.
     _onLookChanged() {
         if (this._lookId) this._cancel(this._lookId);
-        this._lookId = this._later(30, () => {
+        this._lookId = this._later(LOOK_CHANGE_MS, () => {
             this._lookId = 0;
             for (const win of [...this._borders.keys()]) this._dropBorder(win);
             this._retile();
@@ -762,7 +699,7 @@ class MintyWM {
 
     _saveTreesSoon() {
         if (this._treeSaveId) this._cancel(this._treeSaveId);
-        this._treeSaveId = this._later(500, () => this._saveTreesNow());
+        this._treeSaveId = this._later(TREE_SAVE_MS, () => this._saveTreesNow());
     }
 
     _saveTreesNow() {
@@ -1126,7 +1063,7 @@ class MintyWM {
             this._ruled.add(win);
             this._parked = this._parked.filter((w) => w !== win);
             if (this._saved.has(win)) this._restoreFloat(win);   // we had already tiled it
-        } else if (!d && this._ruled.has(win)) {
+        } else if (this._ruled.has(win)) {
             this._floating.delete(win);   // its rule was removed or switched off
             this._ruled.delete(win);
             this._bump(win);
@@ -1396,9 +1333,6 @@ class MintyWM {
             c.indexOf("xterm") >= 0 || c.indexOf("blackbox") >= 0 || c === "kgx" || c.indexOf("foot") >= 0;
     }
 
-    // How long a brand new window may stay invisible while it is moved into its tile.
-    // Past this it is shown anyway, so a stubborn app cannot leave a blank screen.
-
     // Will we tile this window once it has a real size? The on-screen check is
     // skipped: a new window is often still tiny, and that is exactly when it
     // must stay hidden. Floating windows and tiling-off workspaces are not hidden.
@@ -1429,7 +1363,7 @@ class MintyWM {
             this._applyRule(win);
             if (!this._mightTile(win)) return;
             this._veil.add(win);
-            const cap = this._later(450, () => this._reveal(win));
+            const cap = this._later(VEIL_MAX_MS, () => this._reveal(win));
             this._veilTimers.set(win, cap);
         }
         try {
@@ -1457,7 +1391,7 @@ class MintyWM {
         for (const win of [...this._veil]) this._reveal(win);
     }
 
-    // Show a concealed window once its frame is where we just put it.
+    // Keep veiled windows hidden until their frames have reached their tiles.
     _rehideVeiled() {
         for (const win of this._veil) {
             try {
@@ -1761,7 +1695,7 @@ class MintyWM {
     // the borders. If something still had to be moved, look again, up to three times.
     _afterPlace(round) {
         if (this._afterId) this._cancel(this._afterId);
-        this._afterId = this._later(150, () => {
+        this._afterId = this._later(POSITION_RECHECK_MS, () => {
             this._afterId = 0;
             let again = false;
             for (const win of [...this._targets.keys()]) {
@@ -1967,7 +1901,7 @@ class MintyWM {
     // Round 2: still wrong? Move the picture ourselves.
     _stuckCheck(round) {
         if (this._stuckId) this._cancel(this._stuckId);
-        this._stuckId = this._later(round === 0 ? 250 : 300, () => {
+        this._stuckId = this._later(round === 0 ? STUCK_FIRST_CHECK_MS : STUCK_FOLLOWUP_MS, () => {
             this._stuckId = 0;
             const off = this._visibleHere().filter((win) => this._pictureOff(win));
             if (!off.length) return;
@@ -2073,10 +2007,21 @@ function init(metadata) {
         global.logError("MintyWM: could not load mintyLayoutCore.js");
         global.logError(e);
     }
+    try {
+        loadShortcutDefaults(metadata.path);
+    } catch (e) {
+        global.logError("MintyWM: could not load shortcut defaults from settings-schema.json");
+        global.logError(e);
+    }
 }
 
 function enable() {
     if (!ML) { global.logError("MintyWM: layout engine unavailable; restart Cinnamon or log in again."); return; }
+    // A broken installation should not start tiling with no keyboard controls.
+    if (!shortcutDefaultsReady) {
+        global.logError("MintyWM: shortcut defaults unavailable; check the installation and log in again.");
+        return;
+    }
     app = new MintyWM();
     app.enable();
 }
